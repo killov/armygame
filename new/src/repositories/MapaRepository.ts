@@ -1,7 +1,7 @@
 import { component } from "ironbean";
 import { DatabaseService } from "../db/DatabaseService";
 import { Prisma, type mapa } from "@prisma/client";
-import { blockKey, citySpriteTier, type BlockQuery, type MapBlock } from "../lib/game/mapBlocks";
+import { blockKey, cityModelTier, citySpriteTier, type BlockQuery, type MapBlock } from "../lib/game/mapBlocks";
 
 @component
 export class MapaRepository {
@@ -54,7 +54,9 @@ export class MapaRepository {
         where: { id: { in: stateIds } },
         select: { id: true, jmeno: true },
       }) : [];
-      const byCityId = new Map(cities.map(({ id, jmeno, populace }) => [id, { id, name: jmeno, tier: citySpriteTier(populace) }]));
+      const byCityId = new Map(cities.map(({ id, jmeno, populace }) => [id, {
+        id, name: jmeno, tier: citySpriteTier(populace), modelTier: cityModelTier(populace),
+      }]));
       const byStateId = new Map(states.map(({ id, jmeno }) => [id, jmeno]));
 
       for (const { id, blokx, bloky, ...tile } of tiles) {

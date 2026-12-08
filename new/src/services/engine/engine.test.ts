@@ -88,12 +88,12 @@ describe('bloky mapy', () => {
     const changed = await mapaRepo.changedBlocks([known, { x: 1, y: 0, version: 7 }]);
     expect(changed).toHaveLength(1);
     expect(changed[0].version).toBe(4);
-    expect(changed[0].tiles).toContainEqual(expect.objectContaining({ typ: 1, city: { id, name: 'Nové', tier: 0 } }));
+    expect(changed[0].tiles).toContainEqual(expect.objectContaining({ typ: 1, city: { id, name: 'Nové', tier: 0, modelTier: 0 } }));
 
     await mestoRepo.rename(await prisma.mesto.findUniqueOrThrow({ where: { id } }), 'Přejmenované');
     const [renamed] = await mapaRepo.changedBlocks([{ ...known, version: 4 }]);
     expect(renamed.version).toBe(5);
-    expect(renamed.tiles).toContainEqual(expect.objectContaining({ city: { id, name: 'Přejmenované', tier: 0 } }));
+    expect(renamed.tiles).toContainEqual(expect.objectContaining({ city: { id, name: 'Přejmenované', tier: 0, modelTier: 0 } }));
   });
 });
 

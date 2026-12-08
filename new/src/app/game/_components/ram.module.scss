@@ -26,6 +26,18 @@ $gradient: linear-gradient(#bebebe, #cccccc, #cccccc, #cfcfcf, #dddddd, #cbcbcb)
   }
 }
 
+.mapControls {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  max-width: calc(100% - 20px);
+
+  @media (max-width: $mobile) {
+    // The mobile Units button occupies the bottom row.
+    bottom: 50px;
+  }
+}
+
 // .layout-left-top
 .lista {
   box-sizing: content-box;

@@ -16,7 +16,7 @@ export interface MapTile {
     hrana: number;
     stat: number;
     hranice: number;
-    city: { id: number; name: string; tier: number } | null;
+    city: { id: number; name: string; tier: number; modelTier: number } | null;
 }
 
 export interface MapBlock extends BlockPosition {
@@ -59,4 +59,9 @@ export function parseBlockQuery(value: unknown): BlockQuery[] | null {
 
 export function citySpriteTier(population: number): number {
     return Math.max(0, Math.min(4, Math.floor(population / 100)));
+}
+
+export function cityModelTier(population: number): number {
+    const tier = [20, 50, 80, 115].findIndex((limit) => population < limit);
+    return tier === -1 ? 4 : tier;
 }
