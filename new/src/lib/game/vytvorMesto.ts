@@ -2,11 +2,10 @@
 // dotazy na volné pole a RNG se injektují kvůli testům.
 
 import type { Prisma, mesto } from '@prisma/client';
-import { HODNOTY, type SurovinaId } from './data';
 import { mathRand, type RandFn } from './mapGen';
+import { banka, produkce as produkceSuroviny, sklad } from './vzorce';
 
-/** $cfg["speed"] z config.php. */
-export const SPEED = 1;
+export { banka, produkce as produkceSuroviny, RYCHLOST as SPEED, sklad } from './vzorce';
 
 /** 0 = SV, 1 = JV, 2 = JZ, 3 = SZ (LANG 21–24), 4 = náhodně. */
 export type Smer = 0 | 1 | 2 | 3;
@@ -121,21 +120,6 @@ export const HRANICE_SOUSEDE: Readonly<Record<number, readonly HraniceSoused[]>>
     13: [BOT],
     14: [RIGHT],
 };
-
-/** Mesto::produkce — jiný vzorec než gameData.produkce (ta zůstává, mimo scope). */
-export function produkceSuroviny(sur: SurovinaId, lvl: number): number {
-    const { zaklad, nasobek } = HODNOTY.produkce[sur];
-    return Math.round(zaklad * (lvl + 1) * nasobek ** lvl * SPEED);
-}
-
-export function sklad(lvl: number): number {
-    return Math.round(HODNOTY.sklad.zaklad * (lvl + 1) * HODNOTY.sklad.nasobek ** lvl);
-}
-
-/** User::banka — násobek bere ze skladu, převzato 1:1 z PHP. */
-export function banka(lvl: number): number {
-    return Math.round(HODNOTY.banka.zaklad * (lvl + 1) * HODNOTY.sklad.nasobek ** lvl);
-}
 
 export interface NoveMestoInput {
     poleId: number;

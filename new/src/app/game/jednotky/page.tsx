@@ -20,7 +20,7 @@ export default async function JednotkyPage() {
   const db = new DatabaseService();
   const mestoRepo = new MestoRepository(db);
   const akceRepo = new AkceRepository(db);
-  const cityService = new CityService(mestoRepo, akceRepo, db);
+  const cityService = new CityService(db);
 
   // Město
   const { mesto: city } = await getAktualniMesto();
@@ -28,7 +28,8 @@ export default async function JednotkyPage() {
   // Zpracuj dokončené stavby a jednotky
   await dohonStavRequestu();
 
-  // Suroviny (aktualizuje DB)
+  // Suroviny k aktuálnímu času
+  await cityService.refreshLegacyResources(session.userId, city.id);
   const resources = await cityService.getResources(city.id);
 
   // Aktualizované město po zpracování akcí

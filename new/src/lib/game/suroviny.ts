@@ -3,15 +3,7 @@
 
 import { validujJmenoMesta } from '../auth/validace';
 
-/** Mesto::surovina — floor stavu k času `time` (s), pak strop skladem. */
-export function surovina(pocet: number, produkce: number, zmena: number, sklad: number, time: number): number {
-    return Math.min(Math.floor(pocet + (produkce * (time - zmena)) / 3600), sklad);
-}
-
-/** User::penize — peníze nad kapacitu banky se nezobrazují ani neutrácí. */
-export function penize(pocet: number, banka: number): number {
-    return Math.min(pocet, banka);
-}
+export { penize, surovina } from './vzorce';
 
 /** Strop automatického obnovení rámu (s), Mesto::refresh_time. */
 export const REFRESH_MAX = 300;

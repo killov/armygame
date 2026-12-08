@@ -1,0 +1,75 @@
+.button {
+  background: forestgreen;
+  color: cornsilk;
+  border: 1px solid #2a6e2a;
+  border-radius: 3px;
+  padding: 3px 7px;
+  margin-top: 4px;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+}
+
+.message {
+  font-weight: 600;
+  margin-block: 4px;
+}
+
+.cost {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+}
+
+.requirements {
+  margin-block: 4px;
+  padding-inline-start: 1em;
+}
+
+.queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.queueItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  margin-block: 4px;
+
+  time {
+    font-size: 0.8rem;
+  }
+}
+
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  color: #333;
+  font-size: 0.8rem;
+
+  td, th {
+    text-align: left;
+    overflow-wrap: anywhere;
+    padding: 4px;
+    border-bottom: 1px solid #ccc;
+  }
+
+  th {
+    background: #ddd;
+  }
+
+  th:nth-child(2) {
+    width: 12%;
+  }
+
+  td {
+    background: #f5f5f5;
+  }
+}

@@ -41,11 +41,12 @@ async function zalozHrace(): Promise<{ jmeno: string; mestoId: number }> {
 }
 
 async function prihlas(page: Page, jmeno: string) {
-  await page.goto('/login');
-  await page.fill('[name=jmeno]', jmeno);
-  await page.fill('[name=password]', HESLO);
-  await page.locator('button[type=submit]').click();
-  await page.waitForURL((u) => !u.pathname.includes('login'));
+  await page.goto('/');
+  const login = page.locator('form').filter({ has: page.locator('input[name=heslo]') });
+  await login.locator('input[name=jmeno]').fill(jmeno);
+  await login.locator('input[name=heslo]').fill(HESLO);
+  await login.locator('input[type=submit]').click();
+  await page.waitForURL('**/game');
 }
 
 async function stavbaDokoncenaSama(page: Page, mestoId: number) {
@@ -86,6 +87,36 @@ test('stavba se po doběhnutí odpočtu sama dokončí (desktop)', async ({ page
   // CountdownTimer (mimo ARM-8) počítá zbytek z Date.now() už při SSR, na hranici sekundy občas
   // nesedí hydratace v dev buildu — to není chyba enginu, ostatní chyby konzole ano.
   expect(chyby.filter((c) => !c.includes('Hydration failed'))).toEqual([]);
+});
+
+test('stavební fronta ihned účtuje další úrovně a odmítne stavbu bez surovin i požadavků', async ({ page }) => {
+  const { jmeno, mestoId } = await zalozHrace();
+  await prisma.mesto.update({
+    where: { id: mestoId },
+    data: { surovina1: 140, surovina1_produkce: 0, surovina2: 140, surovina2_produkce: 0 },
+  });
+  await prihlas(page, jmeno);
+  await page.goto('/game/mesto');
+
+  const stavebniny = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Stavebniny', exact: true }) });
+  await stavebniny.getByRole('button', { name: 'Vylepšit na 1', exact: true }).click();
+  const prvni = page.locator('li', { hasText: 'Stavebniny → level 1' });
+  await expect(prvni).toBeVisible();
+  await expect(prvni).toContainText(/\d{2}:\d{2}:\d{2}/);
+  await expect(page.locator('#surovina1')).toHaveText('90');
+  await expect(page.locator('#surovina2')).toHaveText('100');
+  await stavebniny.getByRole('button', { name: 'Vylepšit na 2', exact: true }).click();
+  await expect(page.locator('li', { hasText: 'Stavebniny → level 2' })).toBeVisible();
+  expect(await prisma.mesto.findUnique({ where: { id: mestoId } })).toMatchObject({
+    surovina1: 10, surovina2: 36,
+  });
+  await stavebniny.getByRole('button', { name: 'Vylepšit na 3', exact: true }).click();
+  await expect(stavebniny.getByRole('alert')).toContainText('Nedostatek surovin');
+
+  await page.goto('/game/budovy/5');
+  await page.getByRole('button', { name: 'Vylepšit na úroveň 1', exact: true }).click();
+  await expect(page.locator('#obsah').getByRole('alert')).toContainText('Nesplněný požadavek: Hlavní budova, úroveň 3');
+  expect(await prisma.akce.count({ where: { mesto: mestoId, typ: 1 } })).toBe(2);
 });
 
 test.describe('mobil 390×844', () => {

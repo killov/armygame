@@ -1,10 +1,10 @@
 // Operace nad městem sdílené akcemi a hladomorem — port Mesto::suroviny_refresh a suroviny_pricti.
 import { Prisma, type mesto } from '@prisma/client';
 import { HODNOTY } from '../../lib/game/data';
-import { BUDOVA_IDS, budovaObyvatele, PECHOTA_IDS, produkce, sklad, surovina } from '../../lib/game/vzorce';
+import { PECHOTA_IDS, produkce, sklad, spotreba, surovina, type Suroviny } from '../../lib/game/vzorce';
 import type { Tx } from './transakce';
 
-export type Suroviny = readonly [number, number, number, number];
+export type { Suroviny } from '../../lib/game/vzorce';
 
 type PechotaSoucet = Record<`j${(typeof PECHOTA_IDS)[number]}`, number | null>;
 
@@ -29,6 +29,23 @@ function spotrebaPechoty(j: PechotaSoucet): number {
   return PECHOTA_IDS.reduce((sum, i) => sum + (j[`j${i}`] ?? 0) * HODNOTY.jednotky[i].spotreba, 0);
 }
 
+export async function spotrebaJednotek(tx: Tx, m: mesto): Promise<number> {
+  const cesty = await tx.akce.aggregate({ where: { typ: 6, mesto: m.id }, _sum: SUM_PECHOTA });
+  const podpory = await tx.podpory.aggregate({ where: { kde: m.id }, _sum: SUM_PECHOTA });
+  return spotrebaPechoty(m) + spotrebaPechoty(cesty._sum) + spotrebaPechoty(podpory._sum);
+}
+
+export function stavSurovin(m: mesto, time: number): Suroviny {
+  const t = Math.max(time, m.suroviny_time);
+  const stav = (pocet: number, prod: number) => surovina(pocet, prod, m.suroviny_time, m.sklad, t);
+  return [
+    stav(m.surovina1, m.surovina1_produkce),
+    stav(m.surovina2, m.surovina2_produkce),
+    stav(m.surovina3, m.surovina3_produkce),
+    stav(m.surovina4, m.surovina4_produkce),
+  ];
+}
+
 /**
  * Mesto::suroviny_refresh — dopočítá suroviny k času `time` a přepočítá produkci, sklad a populaci
  * podle aktuálních budov a armády (vlastní, na cestě i cizí podpory ve městě). `m` musí nést
@@ -37,23 +54,21 @@ function spotrebaPechoty(j: PechotaSoucet): number {
 export async function surovinyRefresh(tx: Tx, m: mesto, time: number): Promise<void> {
   // Request hráče mohl suroviny mezitím uložit k pozdějšímu času; zpětný čas by produkci odečetl.
   const t = Math.max(time, m.suroviny_time);
-  const cesty = await tx.akce.aggregate({ where: { typ: 6, mesto: m.id }, _sum: SUM_PECHOTA });
-  const podpory = await tx.podpory.aggregate({ where: { kde: m.id }, _sum: SUM_PECHOTA });
-  const populace = BUDOVA_IDS.reduce((sum, b) => sum + budovaObyvatele(b, m[`b${b}`]), 0);
-  const spotreba = populace + spotrebaPechoty(m) + spotrebaPechoty(cesty._sum) + spotrebaPechoty(podpory._sum);
-  const stav = (pocet: number, prod: number) => surovina(pocet, prod, m.suroviny_time, m.sklad, t);
+  const populace = spotreba(m);
+  const krmeni = populace + await spotrebaJednotek(tx, m);
+  const [s1, s2, s3, s4] = stavSurovin(m, t);
 
   await tx.mesto.update({
     where: { id: m.id },
     data: {
-      surovina1: stav(m.surovina1, m.surovina1_produkce),
-      surovina2: stav(m.surovina2, m.surovina2_produkce),
-      surovina3: stav(m.surovina3, m.surovina3_produkce),
-      surovina4: stav(m.surovina4, m.surovina4_produkce),
+      surovina1: s1,
+      surovina2: s2,
+      surovina3: s3,
+      surovina4: s4,
       surovina1_produkce: produkce(1, m.b2),
       surovina2_produkce: produkce(2, m.b3),
       surovina3_produkce: produkce(3, m.b4),
-      surovina4_produkce: produkce(4, m.b5) - spotreba,
+      surovina4_produkce: produkce(4, m.b5) - krmeni,
       sklad: sklad(m.b6),
       suroviny_time: t,
       populace,

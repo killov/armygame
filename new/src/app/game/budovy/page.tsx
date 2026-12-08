@@ -1,176 +1,25 @@
 import 'reflect-metadata';
-import { getSession } from '@/lib/session';
 import { redirect } from 'next/navigation';
-import { revalidatePath } from 'next/cache';
-import styles from './page.module.scss';
 import { DatabaseService } from '@/db/DatabaseService';
-import { MestoRepository } from '@/repositories/MestoRepository';
-import { AkceRepository } from '@/repositories/AkceRepository';
+import { getAktualniMesto } from '@/lib/game/aktualniMesto';
 import { CityService } from '@/services/CityService';
 import { dohonStavRequestu } from '@/services/engine/request';
-import { BUDOVY, getBuildingUpgradeCost, getBuildingTime } from '@/lib/gameData';
-import { startBuildingAction } from '@/app/actions/city';
-import Link from 'next/link';
-import { getAktualniMesto } from '@/lib/game/aktualniMesto';
-
-const BUDOVA_IKONY: Record<number, string> = {
-  1: '🏛️',
-  2: '🧱',
-  3: '⚙️',
-  4: '🛢️',
-  5: '🌾',
-  6: '📦',
-  7: '🔬',
-  8: '🏦',
-  9: '🏪',
-  10: '⚔️',
-  11: '🔧',
-};
+import { FrontaStaveb, PrehledStaveb } from '../_components/Stavby';
+import styles from './page.module.scss';
 
 export default async function BudovyPage() {
-  // Session
-  const session = await getSession();
-  if (!session) redirect('/');
-
-  // Services
-  const db = new DatabaseService();
-  const mestoRepo = new MestoRepository(db);
-  const akceRepo = new AkceRepository(db);
-  const cityService = new CityService(mestoRepo, akceRepo, db);
-
-  // Město
-  const { mesto: city } = await getAktualniMesto();
-
-  // Zpracuj dokončené akce
   await dohonStavRequestu();
-
-  // Suroviny (aktualizuje DB)
-  const resources = await cityService.getResources(city.id);
-
-  // Aktualizované město
-  const updatedCity = await mestoRepo.getById(city.id);
-
-  // Server Action
-  async function handleUpgrade(formData: FormData) {
-    'use server';
-    const buildingId = Number(formData.get('buildingId'));
-    const mestoId = Number(formData.get('mestoId'));
-    await startBuildingAction(mestoId, buildingId);
-    revalidatePath('/game/budovy');
-    revalidatePath('/game/mesto');
-  }
+  const { mesto, user } = await getAktualniMesto();
+  const prehled = await new CityService(new DatabaseService()).getBuildingOverview(user.id, mesto.id);
+  if (!prehled) redirect('/game');
 
   return (
     <div className={styles.page}>
       <h1 className={styles.title}>Budovy</h1>
-      <div className={styles.grid}>
-        {Object.entries(BUDOVY).map(([idStr, b]) => {
-          const id = Number(idStr);
-          const level =
-            ((updatedCity?.[`b${id}` as keyof typeof updatedCity] as number) ?? 0);
-          const isMax = level >= b.maximum;
-          const cost = !isMax ? getBuildingUpgradeCost(id, level) : null;
-          const buildTimeSec = !isMax ? getBuildingTime(id, level) : null;
-          const buildTimeMin = buildTimeSec != null ? Math.floor(buildTimeSec / 60) : null;
-          const buildTimeSecs = buildTimeSec != null ? buildTimeSec % 60 : null;
-
-          // Požadavky
-          const reqs = Object.entries(b.pozadavky);
-
-          // Zkontroluj zda jsou splněny požadavky
-          const reqsMet = reqs.every(([reqId, reqLevel]) => {
-            const reqLvl = reqLevel as number;
-            const actualLevel =
-              ((updatedCity?.[`b${reqId}` as keyof typeof updatedCity] as number) ?? 0);
-            return actualLevel >= reqLvl;
-          });
-
-          // Zkontroluj suroviny
-          const hasResources =
-            cost != null &&
-            updatedCity != null &&
-            updatedCity.surovina1 >= cost.surovina1 &&
-            updatedCity.surovina2 >= cost.surovina2;
-
-          const canUpgrade = !isMax && reqsMet && hasResources;
-
-          return (
-            <div key={id} className={styles.card}>
-              <Link href={`/game/budovy/${id}`} style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <div className={styles.cardHeader} style={{ cursor: 'pointer', flex: 1 }}>
-                  <span className={styles.cardIcon}>{BUDOVA_IKONY[id] ?? '🏗️'}</span>
-                  <div>
-                    <div className={styles.cardName}>{b.nazev}</div>
-                    <div className={styles.cardLevel}>
-                      Level {level} / {b.maximum}
-                    </div>
-                  </div>
-                </div>
-              </Link>
-
-              <div className={styles.cardInfo}>
-                {cost && (
-                  <>
-                    <div className={styles.cardInfoRow}>
-                      <span className={styles.cardInfoLabel}>Cena upgradu:</span>
-                      <span className={styles.cardInfoValue}>
-                        {cost.surovina1} mat, {cost.surovina2} Fe
-                      </span>
-                    </div>
-                    <div className={styles.cardInfoRow}>
-                      <span className={styles.cardInfoLabel}>Čas stavby:</span>
-                      <span className={styles.cardInfoValue}>
-                        {buildTimeMin}m {buildTimeSecs}s
-                      </span>
-                    </div>
-                  </>
-                )}
-
-                {reqs.length > 0 && (
-                  <div style={{ marginTop: '0.35rem' }}>
-                    <span className={styles.cardInfoLabel}>Požadavky:</span>
-                    {reqs.map(([reqId, reqLevel]) => {
-                      const reqLvl = reqLevel as number;
-                      const actualLevel =
-                        ((updatedCity?.[`b${reqId}` as keyof typeof updatedCity] as number) ?? 0);
-                      const met = actualLevel >= reqLvl;
-                      const reqName = BUDOVY[Number(reqId)]?.nazev ?? `b${reqId}`;
-                      return (
-                        <div key={reqId} className={met ? styles.reqOk : styles.req}>
-                          {met ? '✓' : '✗'} {reqName} lv.{reqLvl} (máš {actualLevel})
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {isMax ? (
-                <span className={styles.maxBadge}>MAX</span>
-              ) : (
-                <form action={handleUpgrade}>
-                  <input type="hidden" name="buildingId" value={id} />
-                  <input type="hidden" name="mestoId" value={city.id} />
-                  <button
-                    type="submit"
-                    className={styles.upgradeBtn}
-                    disabled={!canUpgrade}
-                    title={
-                      !reqsMet
-                        ? 'Nesplněné požadavky'
-                        : !hasResources
-                        ? 'Nedostatek surovin'
-                        : undefined
-                    }
-                  >
-                    Vylepšit
-                  </button>
-                </form>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      <h2>Fronta staveb</h2>
+      <FrontaStaveb fronta={prehled.fronta} />
+      <h2>Stavby ve městě</h2>
+      <PrehledStaveb nabidky={prehled.nabidky} mestoId={mesto.id} now={prehled.now} />
     </div>
   );
 }

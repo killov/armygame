@@ -1,20 +1,17 @@
 import 'reflect-metadata';
-import { getSession } from '@/lib/session';
-import { redirect, notFound } from 'next/navigation';
-import { revalidatePath } from 'next/cache';
+import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
 import { DatabaseService } from '@/db/DatabaseService';
-import { MestoRepository } from '@/repositories/MestoRepository';
-import { AkceRepository } from '@/repositories/AkceRepository';
-import { UserRepository } from '@/repositories/UserRepository';
 import { CityService } from '@/services/CityService';
 import { dohonStavRequestu } from '@/services/engine/request';
-import { BUDOVY, getBuildingUpgradeCost, getBuildingTime, produkce, skladKapacita } from '@/lib/gameData';
+import { type SurovinaId } from '@/lib/game/data';
+import { nazevBudovy } from '@/lib/game/lang';
+import { banka, jeBudovaId, produkce as hodinovaProdukce, sklad, stavbaUrychleni } from '@/lib/game/vzorce';
 import { JEDNOTKY } from '@/lib/armyData';
 import { VYZKUMY, vyzkumCena, vyzkumCas } from '@/lib/vyzkumData';
-import { startBuildingAction } from '@/app/actions/city';
 import { Odpocet } from '@/app/_components/ui/Odpocet';
 import { getAktualniMesto } from '@/lib/game/aktualniMesto';
+import { CenaStavby, FrontaStaveb, PozadavkyStavby, PrehledStaveb, StavbaAkce, SUROVINY } from '../../_components/Stavby';
 import MarketForm from './MarketForm';
 import TrainForm from './TrainForm';
 import ResearchForm from './ResearchForm';
@@ -44,319 +41,101 @@ const sectionTitleStyle: React.CSSProperties = {
 const infoRowStyle: React.CSSProperties = {
   display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: '#bbb', padding: '2px 0',
 };
-const upgradeBtnStyle: React.CSSProperties = {
-  background: 'forestgreen', color: 'cornsilk', border: '1px solid #2a6e2a',
-  padding: '5px 14px', borderRadius: '3px', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer',
-  marginTop: '8px',
-};
-const disabledBtnStyle: React.CSSProperties = {
-  ...upgradeBtnStyle, background: '#555', color: '#888', cursor: 'not-allowed', borderColor: '#666',
-};
-const backLinkStyle: React.CSSProperties = {
-  color: '#FF6600', textDecoration: 'none', fontSize: '0.85rem',
-};
 
 export default async function BuildingDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id: idStr } = await params;
-  const buildingId = Number(idStr);
-
-  if (isNaN(buildingId) || buildingId < 1 || buildingId > 11) {
-    notFound();
-  }
-
-  const budovaConfig = BUDOVY[buildingId];
-  if (!budovaConfig) notFound();
-
-  // Session
-  const session = await getSession();
-  if (!session) redirect('/');
-
-  // Services
-  const db = new DatabaseService();
-  const mestoRepo = new MestoRepository(db);
-  const akceRepo = new AkceRepository(db);
-  const userRepo = new UserRepository(db);
-  const cityService = new CityService(mestoRepo, akceRepo, db);
-
-  // City
-  const { mesto: city } = await getAktualniMesto();
+  const { id } = await params;
+  const buildingId = Number(id);
+  if (!jeBudovaId(buildingId)) notFound();
 
   await dohonStavRequestu();
-  const resources = await cityService.getResources(city.id);
-  const updatedCityOrNull = await mestoRepo.getById(city.id);
-  if (!updatedCityOrNull) return <div style={{ textAlign: 'center', padding: '40px', color: '#888' }}>Chyba při načítání města</div>;
-  const updatedCity = updatedCityOrNull;
-
-  const user = await userRepo.getById(session.userId);
-  const level = (updatedCity[`b${buildingId}` as keyof typeof updatedCity] as number) ?? 0;
-  const isMax = level >= budovaConfig.maximum;
-  const cost = !isMax ? getBuildingUpgradeCost(buildingId, level) : null;
-  const buildTimeSec = !isMax ? getBuildingTime(buildingId, level) : null;
-
-  const queue = await akceRepo.getPendingByMesto(city.id);
-
-  // Upgrade action
-  async function handleUpgrade(formData: FormData) {
-    'use server';
-    const bId = Number(formData.get('buildingId'));
-    const mId = Number(formData.get('mestoId'));
-    await startBuildingAction(mId, bId);
-    revalidatePath('/game/budovy');
-    revalidatePath('/game/mesto');
+  const { mesto: city, user: aktualniUser } = await getAktualniMesto();
+  const cityService = new CityService(new DatabaseService());
+  if ((buildingId === 9 && city.b9 > 0) || (buildingId === 10 && city.b10 > 0) || (buildingId === 11 && city.b11 > 0)) {
+    await cityService.refreshLegacyResources(aktualniUser.id, city.id);
   }
+  const prehled = await cityService.getBuildingOverview(aktualniUser.id, city.id, buildingId === 5);
+  if (!prehled) redirect('/game');
+  const { mesto: updatedCity, user, akce: queue, zasoby, produkce, fronta, nabidky, now, armanniSpotreba } = prehled;
+  const nabidka = nabidky[buildingId - 1];
+  const { uroven: level, maximum } = nabidka;
 
-  // Check upgrade requirements
-  const reqs = Object.entries(budovaConfig.pozadavky);
-  const reqsMet = reqs.every(([reqId, reqLevel]) => {
-    const actualLevel = (updatedCity[`b${reqId}` as keyof typeof updatedCity] as number) ?? 0;
-    return actualLevel >= (reqLevel as number);
-  });
-  const hasResources = cost != null && updatedCity.surovina1 >= cost.surovina1 && updatedCity.surovina2 >= cost.surovina2;
-  const canUpgrade = !isMax && reqsMet && hasResources;
-
-  // Upgrade section (shared by all buildings)
-  function renderUpgradeSection() {
-    if (level < 1 && buildingId !== 1) {
-      return (
-        <div style={cardStyle}>
-          <p style={{ color: '#f85149', fontSize: '0.9rem' }}>Tato budova ještě není postavena. Nejprve ji postav na levelu Budovy.</p>
-        </div>
-      );
-    }
-    return null;
-  }
-
-  // Common upgrade card
-  function renderUpgradeCard() {
-    const buildTimeMin = buildTimeSec != null ? Math.floor(buildTimeSec / 60) : null;
-    const buildTimeSecs = buildTimeSec != null ? buildTimeSec % 60 : null;
-
-    return (
-      <div style={cardStyle}>
-        <div style={sectionTitleStyle}>Upgrade na level {level + 1}</div>
-        {isMax ? (
-          <span style={{ background: 'forestgreen', color: 'cornsilk', fontWeight: 700, padding: '2px 8px', borderRadius: '3px', fontSize: '0.85rem' }}>
-            MAX LEVEL
-          </span>
-        ) : (
-          <>
-            <div style={infoRowStyle}>
-              <span>Cena:</span>
-              <span style={{ color: '#ddd' }}>{cost!.surovina1} mat, {cost!.surovina2} Fe</span>
-            </div>
-            <div style={infoRowStyle}>
-              <span>Čas stavby:</span>
-              <span style={{ color: '#ddd' }}>{buildTimeMin}m {buildTimeSecs}s</span>
-            </div>
-            {reqs.length > 0 && (
-              <div style={{ marginTop: '4px' }}>
-                <span style={{ color: '#999', fontSize: '0.82rem' }}>Požadavky:</span>
-                {reqs.map(([reqId, reqLevel]) => {
-                  const actualLevel = (updatedCity[`b${reqId}` as keyof typeof updatedCity] as number) ?? 0;
-                  const met = actualLevel >= (reqLevel as number);
-                  return (
-                    <div key={reqId} style={{ fontSize: '0.78rem', color: met ? '#66bb6a' : '#f85149' }}>
-                      {met ? '✓' : '✗'} {BUDOVY[Number(reqId)]?.nazev ?? `b${reqId}`} lv.{reqLevel as number} (máš {actualLevel})
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            <form action={handleUpgrade}>
-              <input type="hidden" name="buildingId" value={buildingId} />
-              <input type="hidden" name="mestoId" value={city.id} />
-              <button type="submit" style={canUpgrade ? upgradeBtnStyle : disabledBtnStyle} disabled={!canUpgrade}>
-                Vylepšit na level {level + 1}
-              </button>
-            </form>
-          </>
-        )}
-      </div>
-    );
-  }
-
-  // ===== Render building-specific content =====
   function renderContent() {
     switch (buildingId) {
-      // === 1: Hlavní budova ===
-      case 1: {
-        const buildQueue = queue.filter(a => a.typ === 1);
-        const trainQueue = queue.filter(a => a.typ === 5);
-        const researchQueue = queue.filter(a => a.typ === 2);
+      case 1:
         return (
           <>
-            {/* Build queue */}
-            <div style={cardStyle}>
-              <div style={sectionTitleStyle}>Fronta staveb</div>
-              {buildQueue.length === 0 ? (
-                <p style={{ color: '#999', fontSize: '0.85rem', fontStyle: 'italic' }}>Fronta je prázdná</p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  {buildQueue.map(a => (
-                    <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', padding: '4px 8px', fontSize: '0.85rem' }}>
-                      <span>🏗️</span>
-                      <span style={{ flex: 1, fontWeight: 500, color: '#eee' }}>
-                        {BUDOVY[a.budova ?? 0]?.nazev ?? 'Budova'} → lv. {((updatedCity[`b${a.budova}` as keyof typeof updatedCity] as number) ?? 0) + 1}
-                      </span>
-                      <Odpocet konec={a.dokonceni} />
-                    </div>
-                  ))}
+            <section style={cardStyle}>
+              <h2 style={sectionTitleStyle}>Rychlost výstavby</h2>
+              <div style={infoRowStyle}>
+                <span>Aktuální čas stavby</span><strong>{Math.round(stavbaUrychleni(level) * 100)} %</strong>
+              </div>
+              {level < maximum && (
+                <div style={infoRowStyle}>
+                  <span>Čas stavby na další úrovni</span><strong>{Math.round(stavbaUrychleni(level + 1) * 100)} %</strong>
                 </div>
               )}
-              {trainQueue.length > 0 && (
-                <>
-                  <div style={{ ...sectionTitleStyle, marginTop: '12px' }}>Trénink jednotek</div>
-                  {trainQueue.map(a => {
-                    const unitName = JEDNOTKY[a.typ_jednotky]?.nazev ?? 'Jednotka';
-                    const unitCount = [a.j1, a.j2, a.j3, a.j4, a.j5, a.j6, a.j7, a.j8].reduce((s, v) => s + v, 0);
-                    return (
-                      <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', padding: '4px 8px', fontSize: '0.85rem' }}>
-                        <span>⚔️</span>
-                        <span style={{ flex: 1, fontWeight: 500, color: '#eee' }}>{unitCount}x {unitName}</span>
-                        <Odpocet konec={a.dokonceni} />
-                      </div>
-                    );
-                  })}
-                </>
-              )}
-              {researchQueue.length > 0 && (
-                <>
-                  <div style={{ ...sectionTitleStyle, marginTop: '12px' }}>Výzkum</div>
-                  {researchQueue.map(a => (
-                    <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', padding: '4px 8px', fontSize: '0.85rem' }}>
-                      <span>🔬</span>
-                      <span style={{ flex: 1, fontWeight: 500, color: '#eee' }}>{VYZKUMY[a.budova ?? 0]?.nazev ?? 'Výzkum'}</span>
-                      <Odpocet konec={a.dokonceni} />
-                    </div>
-                  ))}
-                </>
-              )}
-            </div>
-
-            {/* All buildings list */}
-            <div style={cardStyle}>
-              <div style={sectionTitleStyle}>Přehled budov</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                {Object.entries(BUDOVY).map(([idStr, b]) => {
-                  const id = Number(idStr);
-                  const bLevel = (updatedCity[`b${id}` as keyof typeof updatedCity] as number) ?? 0;
-                  const bIsMax = bLevel >= b.maximum;
-                  const bCost = !bIsMax ? getBuildingUpgradeCost(id, bLevel) : null;
-                  const bHasRes = bCost != null && updatedCity.surovina1 >= bCost.surovina1 && updatedCity.surovina2 >= bCost.surovina2;
-                  return (
-                    <div key={id} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', padding: '5px 8px', fontSize: '0.85rem' }}>
-                      <span>{BUDOVA_IKONY[id] ?? '🏗️'}</span>
-                      <Link href={`/game/budovy/${id}`} style={{ flex: 1, fontWeight: 500, color: '#FF6600', textDecoration: 'none' }}>
-                        {b.nazev}
-                      </Link>
-                      <span style={{ color: '#aaa', fontSize: '0.8rem' }}>Lv. {bLevel}/{b.maximum}</span>
-                      {bIsMax ? (
-                        <span style={{ background: 'forestgreen', color: 'cornsilk', fontWeight: 700, padding: '1px 6px', borderRadius: '3px', fontSize: '0.75rem' }}>MAX</span>
-                      ) : (
-                        <form action={handleUpgrade} style={{ margin: 0 }}>
-                          <input type="hidden" name="buildingId" value={id} />
-                          <input type="hidden" name="mestoId" value={city.id} />
-                          <button type="submit" style={bHasRes ? { ...upgradeBtnStyle, padding: '2px 8px', fontSize: '0.78rem', marginTop: 0 } : { ...disabledBtnStyle, padding: '2px 8px', fontSize: '0.78rem', marginTop: 0 }} disabled={!bHasRes}>
-                            Vylepšit ({bCost!.surovina1} mat, {bCost!.surovina2} Fe)
-                          </button>
-                        </form>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            </section>
+            <section>
+              <h2>Fronta staveb</h2>
+              <FrontaStaveb fronta={fronta} />
+            </section>
+            <section>
+              <h2>Přehled staveb</h2>
+              <PrehledStaveb nabidky={nabidky} mestoId={city.id} now={now} />
+            </section>
           </>
         );
-      }
-
-      // === 2-5: Resource buildings ===
       case 2: case 3: case 4: case 5: {
-        const resourceMap: Record<number, { name: string; icon: string; resourceIndex: number }> = {
-          2: { name: 'Stavební materiál', icon: '🧱', resourceIndex: 1 },
-          3: { name: 'Železo', icon: '⚙️', resourceIndex: 2 },
-          4: { name: 'Ropa', icon: '🛢️', resourceIndex: 3 },
-          5: { name: 'Jídlo', icon: '🌾', resourceIndex: 4 },
-        };
-        const r = resourceMap[buildingId];
-        const currentProd = produkce(level);
-        const nextProd = !isMax ? produkce(level + 1) : null;
-        const currentAmount = [resources.s1, resources.s2, resources.s3, resources.s4][r.resourceIndex - 1];
-
+        const surovina = (buildingId - 1) as SurovinaId;
+        const nazev = SUROVINY[surovina - 1].nazev;
+        const gross = hodinovaProdukce(surovina, level);
+        const net = produkce[surovina - 1];
         return (
-          <>
-            <div style={cardStyle}>
-              <div style={sectionTitleStyle}>{r.icon} Produkce: {r.name}</div>
+          <section style={cardStyle}>
+            <h2 style={sectionTitleStyle}>Produkce · {nazev}</h2>
+            <div style={infoRowStyle}><span>Aktuální zásoby</span><strong>{zasoby[surovina - 1]}</strong></div>
+            <div style={infoRowStyle}><span>Aktuální produkce</span><strong>{buildingId === 5 ? gross : net}/h</strong></div>
+            {level < maximum && (
               <div style={infoRowStyle}>
-                <span>Aktuální zásoby:</span>
-                <span style={{ color: '#ddd', fontWeight: 600 }}>{currentAmount.toLocaleString('cs-CZ')}</span>
+                <span>Produkce na další úrovni</span><strong>{hodinovaProdukce(surovina, level + 1)}/h</strong>
               </div>
-              <div style={infoRowStyle}>
-                <span>Produkce/h (level {level}):</span>
-                <span style={{ color: '#66bb6a', fontWeight: 600 }}>+{currentProd.toLocaleString('cs-CZ')}</span>
-              </div>
-              {nextProd != null && (
-                <div style={infoRowStyle}>
-                  <span>Produkce/h (level {level + 1}):</span>
-                  <span style={{ color: '#4fc3f7', fontWeight: 600 }}>+{nextProd.toLocaleString('cs-CZ')}</span>
-                </div>
-              )}
-              <div style={infoRowStyle}>
-                <span>Kapacita skladu:</span>
-                <span style={{ color: '#ddd' }}>{resources.sklad.toLocaleString('cs-CZ')}</span>
-              </div>
-              {buildingId === 5 && (
-                <>
-                  <div style={{ ...sectionTitleStyle, marginTop: '8px' }}>Populace</div>
-                  <div style={infoRowStyle}>
-                    <span>Populace:</span>
-                    <span style={{ color: '#ddd' }}>{updatedCity.populace}</span>
-                  </div>
-                  <div style={{ color: '#999', fontSize: '0.78rem', marginTop: '4px' }}>
-                    Jídlo živí populaci. Ujisti se, že produkce pokryje spotřebu.
-                  </div>
-                </>
-              )}
-            </div>
-            {renderUpgradeCard()}
-          </>
+            )}
+            {buildingId === 5 && (
+              <>
+                <div style={infoRowStyle}><span>Spotřeba obyvatel</span><strong>{updatedCity.populace}/h</strong></div>
+                <div style={infoRowStyle}><span>Spotřeba jednotek</span><strong>{armanniSpotreba}/h</strong></div>
+                <div style={infoRowStyle}><span>Čistá produkce</span><strong>{net}/h</strong></div>
+              </>
+            )}
+            <details>
+              <summary>Produkce podle úrovně</summary>
+              <table>
+                <thead><tr><th>Úroveň</th><th>Produkce za hodinu</th></tr></thead>
+                <tbody>
+                  {Array.from({ length: maximum + 1 }, (_, uroven) => (
+                    <tr key={uroven}><td>{uroven}</td><td>{hodinovaProdukce(surovina, uroven)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          </section>
         );
       }
-
-      // === 6: Sklad ===
-      case 6: {
-        const currentCap = skladKapacita(level);
-        const nextCap = !isMax ? skladKapacita(level + 1) : null;
+      case 6:
         return (
-          <>
-            <div style={cardStyle}>
-              <div style={sectionTitleStyle}>📦 Kapacita skladu</div>
-              <div style={infoRowStyle}>
-                <span>Aktuální kapacita (level {level}):</span>
-                <span style={{ color: '#ddd', fontWeight: 600 }}>{currentCap.toLocaleString('cs-CZ')}</span>
-              </div>
-              {nextCap != null && (
-                <div style={infoRowStyle}>
-                  <span>Kapacita (level {level + 1}):</span>
-                  <span style={{ color: '#4fc3f7', fontWeight: 600 }}>{nextCap.toLocaleString('cs-CZ')}</span>
-                </div>
-              )}
-              <div style={{ marginTop: '8px' }}>
-                <div style={{ ...sectionTitleStyle, fontSize: '0.85rem' }}>Aktuální zásoby</div>
-                <div style={infoRowStyle}><span>🧱 Stav. materiál:</span><span style={{ color: '#ddd' }}>{resources.s1.toLocaleString('cs-CZ')}</span></div>
-                <div style={infoRowStyle}><span>⚙️ Železo:</span><span style={{ color: '#ddd' }}>{resources.s2.toLocaleString('cs-CZ')}</span></div>
-                <div style={infoRowStyle}><span>🛢️ Ropa:</span><span style={{ color: '#ddd' }}>{resources.s3.toLocaleString('cs-CZ')}</span></div>
-                <div style={infoRowStyle}><span>🌾 Jídlo:</span><span style={{ color: '#ddd' }}>{resources.s4.toLocaleString('cs-CZ')}</span></div>
-              </div>
-            </div>
-            {renderUpgradeCard()}
-          </>
+          <section style={cardStyle}>
+            <h2 style={sectionTitleStyle}>Kapacita skladu</h2>
+            <div style={infoRowStyle}><span>Aktuální kapacita</span><strong>{sklad(level)}</strong></div>
+            {level < maximum && (
+              <div style={infoRowStyle}><span>Kapacita na další úrovni</span><strong>{sklad(level + 1)}</strong></div>
+            )}
+            {SUROVINY.map(({ nazev }, i) => (
+              <div key={nazev} style={infoRowStyle}><span>{nazev}</span><strong>{zasoby[i]}</strong></div>
+            ))}
+          </section>
         );
-      }
-
       // === 7: Research Lab ===
       case 7: {
-        if (level < 1) return renderUpgradeSection();
         const activeResearch = queue.some(a => a.typ === 2);
         const researchList = Object.entries(VYZKUMY).map(([idStr, v]) => {
           const vId = Number(idStr);
@@ -387,44 +166,12 @@ export default async function BuildingDetailPage({ params }: { params: Promise<{
                 activeResearch={activeResearch}
               />
             </div>
-            {renderUpgradeCard()}
-          </>
-        );
-      }
-
-      // === 8: Banka ===
-      case 8: {
-        const vaultCapacity = level * 10000;
-        return (
-          <>
-            <div style={cardStyle}>
-              <div style={sectionTitleStyle}>🏦 Banka</div>
-              <div style={infoRowStyle}>
-                <span>Kapacita trezoru (level {level}):</span>
-                <span style={{ color: '#FFD700', fontWeight: 600 }}>{vaultCapacity.toLocaleString('cs-CZ')}</span>
-              </div>
-              {!isMax && (
-                <div style={infoRowStyle}>
-                  <span>Kapacita (level {level + 1}):</span>
-                  <span style={{ color: '#4fc3f7', fontWeight: 600 }}>{((level + 1) * 10000).toLocaleString('cs-CZ')}</span>
-                </div>
-              )}
-              <div style={infoRowStyle}>
-                <span>Tvoje peníze:</span>
-                <span style={{ color: '#FFD700', fontWeight: 600 }}>{(user?.penize ?? 0).toLocaleString('cs-CZ')}</span>
-              </div>
-              <div style={{ color: '#999', fontSize: '0.78rem', marginTop: '6px' }}>
-                Banka chrání tvoje peníze při útoku. Čím vyšší level, tím více peněz je v bezpečí.
-              </div>
-            </div>
-            {renderUpgradeCard()}
           </>
         );
       }
 
       // === 9: Market ===
       case 9: {
-        if (level < 1) return renderUpgradeSection();
         return (
           <>
             <div style={cardStyle}>
@@ -432,20 +179,18 @@ export default async function BuildingDetailPage({ params }: { params: Promise<{
               <MarketForm
                 mestoId={city.id}
                 penize={user?.penize ?? 0}
-                surovina1={updatedCity.surovina1}
-                surovina2={updatedCity.surovina2}
-                surovina3={updatedCity.surovina3}
-                surovina4={updatedCity.surovina4}
+                surovina1={zasoby[0]}
+                surovina2={zasoby[1]}
+                surovina3={zasoby[2]}
+                surovina4={zasoby[3]}
               />
             </div>
-            {renderUpgradeCard()}
           </>
         );
       }
 
       // === 10: Kasárny (light units 1-4) ===
       case 10: {
-        if (level < 1) return renderUpgradeSection();
         const lightUnits = [1, 2, 3, 4].map(id => ({
           id,
           nazev: JEDNOTKY[id].nazev,
@@ -477,14 +222,12 @@ export default async function BuildingDetailPage({ params }: { params: Promise<{
                 </div>
               )}
             </div>
-            {renderUpgradeCard()}
           </>
         );
       }
 
       // === 11: Dílna (heavy units 5-8) ===
       case 11: {
-        if (level < 1) return renderUpgradeSection();
         const heavyUnits = [5, 6, 7, 8].map(id => ({
           id,
           nazev: JEDNOTKY[id].nazev,
@@ -516,31 +259,50 @@ export default async function BuildingDetailPage({ params }: { params: Promise<{
                 </div>
               )}
             </div>
-            {renderUpgradeCard()}
           </>
         );
       }
 
-      default:
-        return renderUpgradeCard();
+
+      case 8:
+        return (
+          <section style={cardStyle}>
+            <h2 style={sectionTitleStyle}>Kapacita banky</h2>
+            <div style={infoRowStyle}><span>Kapacita ve městě</span><strong>{banka(level)}</strong></div>
+            {level < maximum && (
+              <div style={infoRowStyle}><span>Kapacita na další úrovni</span><strong>{banka(level + 1)}</strong></div>
+            )}
+            <div style={infoRowStyle}><span>Celková kapacita banky</span><strong>{user.banka}</strong></div>
+          </section>
+        );
     }
   }
 
   return (
     <div style={pageStyle}>
-      <div style={{ marginBottom: '8px' }}>
-        <Link href="/game/budovy" style={backLinkStyle}>← Zpět na budovy</Link>
-      </div>
-
-      <div style={headerStyle}>
-        <span style={iconStyle}>{BUDOVA_IKONY[buildingId] ?? '🏗️'}</span>
+      <Link href="/game/budovy">← Zpět na budovy</Link>
+      <header style={headerStyle}>
+        <span style={iconStyle} aria-hidden>{BUDOVA_IKONY[buildingId]}</span>
         <div>
-          <h1 style={titleStyle}>{budovaConfig.nazev}</h1>
-          <div style={levelStyle}>Level {level} / {budovaConfig.maximum}</div>
+          <h1 style={titleStyle}>{nazevBudovy(buildingId)}</h1>
+          <div style={levelStyle}>Úroveň {level} / {maximum}</div>
         </div>
-      </div>
-
-      {renderContent()}
+      </header>
+      {(level > 0 || buildingId <= 6 || buildingId === 8) && renderContent()}
+      {buildingId !== 1 && (
+        <section style={cardStyle}>
+          <h2 style={sectionTitleStyle}>{nabidka.jeMaximum ? 'Stavba' : `Stavba na úroveň ${nabidka.cilovaUroven}`}</h2>
+          {!nabidka.jeMaximum && (
+            <>
+              <div style={infoRowStyle}><span>Cena</span><CenaStavby cena={nabidka.cena} /></div>
+              <div style={infoRowStyle}><span>Doba stavby</span><strong>{nabidka.delka} s</strong></div>
+              <div style={infoRowStyle}><span>Přírůstek obyvatel</span><strong>{nabidka.spotreba}</strong></div>
+            </>
+          )}
+          <PozadavkyStavby nabidka={nabidka} />
+          <StavbaAkce nabidka={nabidka} mestoId={city.id} now={now} />
+        </section>
+      )}
     </div>
   );
 }

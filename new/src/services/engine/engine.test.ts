@@ -1,10 +1,12 @@
-// Integrační testy enginu proti MySQL (testovací DB vedle vývojové, viz testDb.ts).
+// Integrační testy herních událostí proti MySQL (testovací DB vedle vývojové, viz testDb.ts).
+import 'reflect-metadata';
 import type { akce, mapa, mesto, podpory, users } from '@prisma/client';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { HODNOTY } from '../../lib/game/data';
 import { spocitejMapuStatu } from '../../lib/game/mapaStatu';
-import { banka, budovaObyvatele, produkce } from '../../lib/game/vzorce';
+import { banka, budovaCas, budovaCena, budovaObyvatele, produkce } from '../../lib/game/vzorce';
+import { CityService } from '../CityService';
 import { dohonStav, zpracujUlohy } from '.';
 import { zpracujAkce } from './akce';
 import { pripravTestDb, radek, vycistiTestDb } from './testDb';
@@ -53,6 +55,48 @@ function zalozAkci(data: Partial<akce>) {
 
 const mestoPo = (id = MESTO) => prisma.mesto.findUniqueOrThrow({ where: { id } });
 const hracPo = () => prisma.users.findUniqueOrThrow({ where: { id: HRAC } });
+
+describe('zadání stavby', () => {
+  it('účtuje opakované stavby podle cílové úrovně a při souběhu nepřekročí tři sloty', async () => {
+    const cityService = new CityService({ client: prisma });
+    const results = await Promise.all(Array.from({ length: 4 }, () =>
+      cityService.startBuilding(HRAC, MESTO, 2),
+    ));
+    expect(results.filter(result => result.success)).toHaveLength(3);
+    expect(results).toContainEqual({ success: false, error: 'Fronta staveb je plná (max 3)' });
+    const queue = await prisma.akce.findMany({ where: { mesto: MESTO, typ: 1 }, orderBy: { cas: 'asc' } });
+    expect(queue.map(a => a.delka)).toEqual([1, 2, 3].map(lvl => budovaCas(0, 2, lvl)));
+    expect(queue.map(a => a.cas)).toEqual(queue.map(a => a.dokonceni));
+    expect(queue[1].dokonceni).toBe(queue[0].dokonceni + budovaCas(0, 2, 2));
+    expect(queue[2].dokonceni).toBe(queue[1].dokonceni + budovaCas(0, 2, 3));
+    const levels = [1, 2, 3].map(lvl => budovaCena(2, lvl));
+    expect(await mestoPo()).toMatchObject({
+      b2: 0,
+      surovina1: levels.reduce((zbyva, cena) => zbyva - cena[0], 1000),
+      surovina2: levels.reduce((zbyva, cena) => zbyva - cena[1], 1000),
+      surovina3: 1000,
+      surovina4: 1000,
+    });
+  });
+
+  it('cizí město, nesplněný požadavek a nedostatek zásob neprovedou zápis', async () => {
+    const cityService = new CityService({ client: prisma });
+    await prisma.mesto.update({ where: { id: MESTO }, data: { surovina2: 0 } });
+    const pred = await mestoPo();
+    expect(await cityService.startBuilding(HRAC + 1, MESTO, 2)).toEqual({
+      success: false, error: 'Nemáš přístup k tomuto městu',
+    });
+    expect(await cityService.startBuilding(HRAC, MESTO, 5)).toMatchObject({
+      success: false, error: expect.stringContaining('Nesplněný požadavek'),
+    });
+    expect(await cityService.startBuilding(HRAC, MESTO, 2)).toMatchObject({
+      success: false, error: expect.stringContaining('Nedostatek surovin'),
+    });
+    await cityService.getResources(MESTO);
+    expect(await mestoPo()).toEqual(pred);
+    expect(await prisma.akce.count()).toBe(0);
+  });
+});
 
 describe('zpracujAkce', () => {
   it('1: dokončí budovu, přepočítá produkci a naplánuje statistiku', async () => {
