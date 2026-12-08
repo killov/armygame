@@ -6,7 +6,10 @@ import { CityService } from '@/services/CityService';
 import { dohonStavRequestu } from '@/services/engine/request';
 import { type SurovinaId } from '@/lib/game/data';
 import { nazevBudovy } from '@/lib/game/lang';
-import { banka, jeBudovaId, produkce as hodinovaProdukce, sklad, stavbaUrychleni } from '@/lib/game/vzorce';
+import { banka, jeBudovaId, penize, produkce as hodinovaProdukce, sklad, stavbaUrychleni } from '@/lib/game/vzorce';
+import { OBCHOD, obchodnici } from '@/lib/game/obchod';
+import { jeIdMesta } from '@/services/obchod';
+import { Odpocet } from '@/app/_components/ui/Odpocet';
 import { PrehledVyzkumu } from '../../_components/PrehledVyzkumu';
 import { PrehledVycviku } from '../../_components/PrehledVycviku';
 import { getAktualniMesto } from '@/lib/game/aktualniMesto';
@@ -39,23 +42,31 @@ const infoRowStyle: React.CSSProperties = {
   display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: '#bbb', padding: '2px 0',
 };
 
-export default async function BuildingDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function BuildingDetailPage({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ cil?: string | string[] }>;
+}) {
   const { id } = await params;
   const buildingId = Number(id);
   if (!jeBudovaId(buildingId)) notFound();
 
   await dohonStavRequestu();
   const { mesto: city, user: aktualniUser } = await getAktualniMesto();
-  const cityService = new CityService(new DatabaseService());
-  if (buildingId === 9 && city.b9 > 0) {
-    await cityService.refreshLegacyResources(aktualniUser.id, city.id);
-  }
-  const prehled = await cityService.getBuildingOverview(aktualniUser.id, city.id, buildingId === 5, buildingId === 10 || buildingId === 11);
+  const db = new DatabaseService();
+  const cityService = new CityService(db);
+  const prehled = await cityService.getBuildingOverview(
+    aktualniUser.id, city.id, buildingId === 5, buildingId === 10 || buildingId === 11, buildingId === 9,
+  );
   if (!prehled) redirect('/game');
   const { mesto: updatedCity, user, zasoby, produkce, fronta, nabidky, now, armanniSpotreba,
-    frontaVycviku, volniObyvatele } = prehled;
+    frontaVycviku, volniObyvatele, obchod } = prehled;
   const nabidka = nabidky[buildingId - 1];
   const { uroven: level, maximum } = nabidka;
+  const cilParam = buildingId === 9 && level > 0 ? (await searchParams).cil : undefined;
+  const cilId = typeof cilParam === 'string' && cilParam.trim() ? Number(cilParam) : NaN;
+  const cil = jeIdMesta(cilId) && cilId !== city.id
+    ? await db.client.mesto.findUnique({ where: { id: cilId }, select: { id: true, jmeno: true, x: true, y: true } })
+    : null;
 
   function renderContent() {
     switch (buildingId) {
@@ -135,21 +146,39 @@ export default async function BuildingDetailPage({ params }: { params: Promise<{
       case 7:
         return <section style={cardStyle}><PrehledVyzkumu mesto={updatedCity} /></section>;
 
-      // === 9: Market ===
       case 9: {
-        return (
+        return obchod && (
           <>
-            <div style={cardStyle}>
-              <div style={sectionTitleStyle}>🏪 Tržiště</div>
+            <section style={cardStyle}>
+              {level < maximum && (
+                <p>Počet obchodníků na další úrovni <strong>{obchodnici(level + 1)}</strong></p>
+              )}
               <MarketForm
+                key={`${city.id}:${cil?.id ?? ''}`}
                 mestoId={city.id}
-                penize={user?.penize ?? 0}
-                surovina1={zasoby[0]}
-                surovina2={zasoby[1]}
-                surovina3={zasoby[2]}
-                surovina4={zasoby[3]}
+                cil={cil}
+                penize={penize(user.penize, user.banka)}
+                banka={user.banka}
+                zasoby={zasoby}
+                volni={obchod.volni}
+                celkem={obchod.obchodnici}
               />
-            </div>
+            </section>
+            <section style={cardStyle} aria-labelledby="market-transports">
+              <h2 id="market-transports" style={sectionTitleStyle}>Probíhající transporty</h2>
+              {obchod.transporty.length === 0 ? <p>Žádné probíhající transporty</p> : (
+                <ul>
+                  {obchod.transporty.map(t => (
+                    <li key={t.id}>
+                      {t.budova === OBCHOD.Prodej ? 'Prodej surovin' : t.cil ? `Transport do ${t.cil}` : 'Nákup surovin'}
+                      {' · '}<Odpocet konec={t.cas} opakovatObnovu />
+                      {' · '}Obchodníci {t.obchodniku}
+                      {t.budova === OBCHOD.Prodej ? <div>{t.naklad[0]} peněz</div> : <CenaStavby cena={t.naklad} />}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </>
         );
       }
@@ -172,6 +201,7 @@ export default async function BuildingDetailPage({ params }: { params: Promise<{
               <div style={infoRowStyle}><span>Kapacita na další úrovni</span><strong>{banka(level + 1)}</strong></div>
             )}
             <div style={infoRowStyle}><span>Celková kapacita banky</span><strong>{user.banka}</strong></div>
+            <div style={infoRowStyle}><span>Peníze v bance</span><strong>{penize(user.penize, user.banka)}</strong></div>
           </section>
         );
     }

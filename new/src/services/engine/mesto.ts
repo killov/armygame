@@ -41,6 +41,13 @@ export function stavSurovin(m: mesto, time: number): Suroviny {
   ];
 }
 
+export async function ulozSuroviny(tx: Tx, mestoId: number, time: number, [s1, s2, s3, s4]: Suroviny): Promise<void> {
+  await tx.mesto.update({
+    where: { id: mestoId },
+    data: { surovina1: s1, surovina2: s2, surovina3: s3, surovina4: s4, suroviny_time: time },
+  });
+}
+
 /**
  * Mesto::suroviny_refresh — dopočítá suroviny k času `time` a přepočítá produkci, sklad a populaci
  * podle aktuálních budov a armády (vlastní, na cestě i cizí podpory ve městě). `m` musí nést

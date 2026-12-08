@@ -2,17 +2,20 @@
 import 'reflect-metadata';
 import type { akce, mapa, mesto, podpory, users } from '@prisma/client';
 import { PrismaClient } from '@prisma/client';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HODNOTY } from '../../lib/game/data';
 import { spocitejMapuStatu } from '../../lib/game/mapaStatu';
+import { DELKA_OBCHODU, OBCHOD, TYP_OBCHODU } from '../../lib/game/obchod';
 import { banka, budovaCas, budovaCena, budovaObyvatele, produkce } from '../../lib/game/vzorce';
 import { MapaRepository } from '../../repositories/MapaRepository';
 import { MestoRepository } from '../../repositories/MestoRepository';
 import { CityFoundingService } from '../CityFoundingService';
 import { CityService } from '../CityService';
 import { zaradJednotku } from '../armada';
+import { zaradObchod } from '../obchod';
 import { dohonStav, zpracujUlohy } from '.';
 import { zpracujAkce } from './akce';
+import { stavSurovin } from './mesto';
 import { pripravTestDb, radek, vycistiTestDb } from './testDb';
 import { ULOHA } from './ulohy';
 
@@ -196,13 +199,90 @@ describe('zpracujAkce', () => {
   });
 
   it('3: doručí obchod — peníze hráči, suroviny městu', async () => {
-    await zalozAkci({ typ: 3, budova: 1, surovina1: 300, cas: NOW - 10 });
-    await zalozAkci({ typ: 3, budova: 2, surovina1: 1, surovina2: 2, surovina3: 3, surovina4: 4, cas: NOW - 5 });
+    await prisma.mesto.update({ where: { id: MESTO }, data: { sklad: 1000 } });
+    await zalozAkci({ typ: 3, user: null, budova: 1, surovina1: 300, cas: NOW - 10 });
+    await zalozAkci({ typ: 3, cil: 0, budova: 2, surovina1: 1, surovina2: 2, surovina3: 3, surovina4: 4, cas: NOW - 5 });
 
     expect(await zpracujAkce(prisma, NOW)).toBe(2);
 
     expect((await hracPo()).penize).toBe(800);
     expect(await mestoPo()).toMatchObject({ surovina1: 1001, surovina2: 1002, surovina3: 1003, surovina4: 1004 });
+  });
+
+  it('3: rezervace nákupu započítá produkci do času doručení', async () => {
+    const hodiny = vi.spyOn(Date, 'now').mockReturnValue(NOW * 1000);
+    try {
+      const zaklad = { b9: 1, suroviny_time: NOW, surovina1_produkce: 3600 };
+      await prisma.mesto.update({ where: { id: MESTO }, data: { ...zaklad, sklad: 1000 + DELKA_OBCHODU } });
+      const nakup = { druh: OBCHOD.Nakup, naklad: [1, 0, 0, 0] } as const;
+      expect(await zaradObchod(prisma, HRAC, MESTO, nakup)).toEqual({ success: false, error: 'Sklad je plný' });
+      expect((await hracPo()).penize).toBe(500);
+      const kapacita = 1001 + DELKA_OBCHODU;
+      await prisma.mesto.update({ where: { id: MESTO }, data: { sklad: kapacita } });
+      expect(await zaradObchod(prisma, HRAC, MESTO, nakup)).toEqual({ success: true });
+      const prijezd = NOW + DELKA_OBCHODU;
+      expect(await zpracujAkce(prisma, prijezd)).toBe(1);
+      expect(stavSurovin(await mestoPo(), prijezd)[0]).toBe(kapacita);
+    } finally {
+      hodiny.mockRestore();
+    }
+  });
+
+  it('3: zařazený prodej obsadí obchodníka, při doručení připíše peníze do kapacity banky', async () => {
+    await prisma.mesto.update({ where: { id: MESTO }, data: { b9: 1 } });
+    await prisma.users.update({ where: { id: HRAC }, data: { banka: 550 } });
+    const prodej = { druh: OBCHOD.Prodej, naklad: [101, 0, 0, 0] } as const;
+    const paralelni = await Promise.all([
+      zaradObchod(prisma, HRAC, MESTO, prodej),
+      zaradObchod(prisma, HRAC, MESTO, prodej),
+    ]);
+    expect(paralelni).toContainEqual({ success: true });
+    expect(paralelni).toContainEqual({ success: false, error: 'Žádný volný obchodník' });
+    const akce = await prisma.akce.findFirstOrThrow({ where: { typ: TYP_OBCHODU } });
+    expect(akce).toMatchObject({ budova: OBCHOD.Prodej, surovina1: 80, obchodniku: 1 });
+    expect((await mestoPo()).surovina1).toBe(899);
+    expect((await hracPo()).penize).toBe(500);
+    expect(await zpracujAkce(prisma, akce.cas! - 1)).toBe(0);
+    expect(await zpracujAkce(prisma, akce.cas!)).toBe(1);
+    expect(await zpracujAkce(prisma, akce.cas!)).toBe(0);
+    expect((await hracPo()).penize).toBe(550);
+    expect(await zaradObchod(prisma, HRAC, MESTO, prodej)).toEqual({ success: true });
+  });
+
+  it('3: nákup vyžaduje místo i peníze a odečte peníze až při úspěšném zařazení', async () => {
+    await prisma.mesto.update({ where: { id: MESTO }, data: { b9: 2, sklad: 1100 } });
+    const nakup = { druh: OBCHOD.Nakup, naklad: [99, 2, 0, 0] } as const;
+    await prisma.users.update({ where: { id: HRAC }, data: { penize: 1 } });
+    expect(await zaradObchod(prisma, HRAC, MESTO, nakup)).toEqual({ success: false, error: 'Nedostatek peněz' });
+    await prisma.users.update({ where: { id: HRAC }, data: { penize: 500 } });
+    expect(await zaradObchod(prisma, HRAC, MESTO, { druh: OBCHOD.Nakup, naklad: [101, 0, 0, 0] }))
+      .toEqual({ success: false, error: 'Sklad je plný' });
+    expect(await zaradObchod(prisma, HRAC, MESTO, nakup)).toEqual({ success: true });
+    expect(await zaradObchod(prisma, HRAC, MESTO, nakup)).toEqual({ success: false, error: 'Sklad je plný' });
+    expect((await hracPo()).penize).toBe(374);
+    expect((await mestoPo()).surovina1).toBe(1000);
+    const akce = await prisma.akce.findFirstOrThrow({ where: { typ: TYP_OBCHODU } });
+    expect(await zpracujAkce(prisma, akce.cas!)).toBe(1);
+    expect(await mestoPo()).toMatchObject({ surovina1: 1099, surovina2: 1002 });
+  });
+
+  it('3: souběžné přepravy rezervují cílový sklad a doručí do cizího města s id 0', async () => {
+    await prisma.mesto.update({ where: { id: MESTO }, data: { b9: 1 } });
+    await zalozMesto(200, { b9: 1 });
+    await zalozMesto(0, { user: 2, sklad: 1050, x: -3, y: 7 });
+    const naklad = [40, 0, 0, 0] as const;
+    const prepravy = await Promise.all([
+      zaradObchod(prisma, HRAC, MESTO, { druh: OBCHOD.Preprava, cil: { x: -3, y: 7 }, naklad }),
+      zaradObchod(prisma, HRAC, 200, { druh: OBCHOD.Preprava, cil: { id: 0 }, naklad }),
+    ]);
+    expect(prepravy).toContainEqual({ success: true });
+    expect(prepravy).toContainEqual({ success: false, error: 'Cílový sklad je plný' });
+    const akce = await prisma.akce.findFirstOrThrow({ where: { typ: TYP_OBCHODU } });
+    expect((await mestoPo(akce.mesto!)).surovina1).toBe(960);
+    expect((await mestoPo(0)).surovina1).toBe(1000);
+    expect(await zpracujAkce(prisma, akce.cas!)).toBe(1);
+    expect((await mestoPo(0)).surovina1).toBe(1040);
+    expect((await mestoPo(akce.mesto!)).surovina1).toBe(960);
   });
 
   it('4: vyzkoumá jednotku ve městě', async () => {

@@ -1,16 +1,16 @@
 // Port inc/akce.php: provede akce s `cas <= now` v pořadí podle času, každou v samostatné transakci.
-import type { akce, Prisma, PrismaClient, users } from '@prisma/client';
+import type { akce, Prisma, PrismaClient } from '@prisma/client';
+import { OBCHOD, TYP_OBCHODU } from '../../lib/game/obchod';
 import { banka, BUDOVA_IDS, JEDNOTKA_IDS, penize, VYZKUM_IDS } from '../../lib/game/vzorce';
 import { surovinyPricti, surovinyRefresh, zamkniMesta, zamkniMesto } from './mesto';
 import { vTransakci, type Tx } from './transakce';
+import { zamkniUcet } from './ucty';
 import { naplanujUlohu, ULOHA } from './ulohy';
 
 /** akce.typ */
-const AKCE = { Stavba: 1, VyzkumHrace: 2, Obchod: 3, VyzkumJednotky: 4, Vycvik: 5, Pohyb: 6 } as const;
+const AKCE = { Stavba: 1, VyzkumHrace: 2, Obchod: TYP_OBCHODU, VyzkumJednotky: 4, Vycvik: 5, Pohyb: 6 } as const;
 /** akce.typ_jednotky pohybu, který předloha zpracovává (podpora). Útoky řeší bitevní modul. */
 const POHYB_PODPORA = 1;
-/** akce.budova obchodu: 1 = prodej za peníze, jinak dovoz surovin */
-const OBCHOD_PENIZE = 1;
 
 /** WHERE `cas` <= now vylučuje NULL, takže splatná akce čas vždy má. */
 type SplatnaAkce = akce & { cas: number };
@@ -112,8 +112,7 @@ async function dokonciStavbu(tx: Tx, a: SplatnaAkce): Promise<void> {
 
 /** User::refresh — kapacita banky je součet bank všech měst hráče; peníze nad ni propadnou. */
 async function obnovBanku(tx: Tx, userId: number): Promise<void> {
-  const [u] = await tx.$queryRaw<Pick<users, 'penize' | 'banka'>[]>`
-    SELECT penize, banka FROM users WHERE id = ${userId} FOR UPDATE`;
+  const u = await zamkniUcet(tx, userId);
   if (!u) return;
   const mesta = await tx.mesto.findMany({ where: { user: userId }, select: { b8: true } });
   const kapacita = mesta.reduce((sum, m) => sum + banka(m.b8), 0);
@@ -133,13 +132,19 @@ async function dokonciVyzkumHrace(tx: Tx, a: SplatnaAkce): Promise<void> {
 
 async function dorucObchod(tx: Tx, a: SplatnaAkce): Promise<void> {
   if (a.mesto === null) return;
-  if (a.budova !== OBCHOD_PENIZE) {
-    await surovinyPricti(tx, a.mesto, [a.surovina1 ?? 0, a.surovina2 ?? 0, a.surovina3 ?? 0, a.surovina4 ?? 0]);
+  if (a.budova !== OBCHOD.Prodej) {
+    // Staré nákupy mají cil = 0 bez ohledu na id města.
+    const cil = a.budova === OBCHOD.Preprava ? a.cil : a.mesto;
+    await surovinyPricti(tx, cil, [a.surovina1 ?? 0, a.surovina2 ?? 0, a.surovina3 ?? 0, a.surovina4 ?? 0]);
     return;
   }
-  const m = await tx.mesto.findUnique({ where: { id: a.mesto }, select: { user: true } });
-  if (!m) return;
-  await tx.users.updateMany({ where: { id: m.user }, data: { penize: { increment: a.surovina1 ?? 0 } } });
+  const userId = a.user || (await tx.mesto.findUnique({ where: { id: a.mesto }, select: { user: true } }))?.user;
+  if (!userId) return;
+  const ucet = await zamkniUcet(tx, userId);
+  if (!ucet) return;
+  await tx.users.update({
+    where: { id: userId }, data: { penize: penize(ucet.penize + (a.surovina1 ?? 0), ucet.banka) },
+  });
 }
 
 async function dokonciVyzkumJednotky(tx: Tx, a: SplatnaAkce): Promise<void> {

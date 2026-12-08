@@ -1,17 +1,13 @@
 import Link from 'next/link';
 import { nazevBudovy } from '@/lib/game/lang';
+import { SUROVINY } from '@/lib/game/suroviny';
 import type { NabidkaStavby, StavebniFronta } from '@/lib/game/stavby';
 import type { Suroviny } from '@/lib/game/vzorce';
 import { Odpocet } from '@/app/_components/ui/Odpocet';
 import { StavbaForm } from './StavbaForm';
 import styles from './stavby.module.scss';
 
-export const SUROVINY = [
-  { nazev: 'Stavební materiál', ikona: '🧱' },
-  { nazev: 'Železo', ikona: '⚙️' },
-  { nazev: 'Ropa', ikona: '🛢️' },
-  { nazev: 'Jídlo', ikona: '🌾' },
-] as const;
+export { SUROVINY };
 
 const casFormat = new Intl.DateTimeFormat('cs-CZ', { timeStyle: 'short', timeZone: 'Europe/Prague' });
 const terminFormat = new Intl.DateTimeFormat('cs-CZ', {

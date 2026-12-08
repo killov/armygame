@@ -25,7 +25,7 @@ export function CityInfo({ target, sourceId, units, onClose }: {
     const router = useRouter();
     const [city, setCity] = useState<MapCityDetail | null>(null);
     const [failed, setFailed] = useState(false);
-    const [action, setAction] = useState<'units' | 'resources' | null>(null);
+    const [action, setAction] = useState<'units' | null>(null);
     const [message, setMessage] = useState('');
     const [pending, startTransition] = useTransition();
 
@@ -101,10 +101,9 @@ export function CityInfo({ target, sourceId, units, onClose }: {
                         ) : (
                             <div className={styles.actions}>
                                 {!city.own && <Tlacitko onClick={() => { setMessage(''); setAction('units'); }}>Poslat jednotky</Tlacitko>}
-                                <Tlacitko onClick={() => { setMessage(''); setAction('resources'); }}>{LANG[70]}</Tlacitko>
+                                <Tlacitko onClick={() => { onClose(); router.push(`/game/budovy/9?cil=${city.id}`); }}>{LANG[70]}</Tlacitko>
                             </div>
                         )}
-                        {action === 'resources' && <p role="status">Přeprava surovin mezi městy zatím není dostupná.</p>}
                         {action === 'units' && (
                             <form action={send} className={styles.unitForm}>
                                 {units.some((count) => count > 0) ? (

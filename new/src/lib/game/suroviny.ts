@@ -5,6 +5,13 @@ import { validujJmenoMesta } from '../auth/validace';
 
 export { penize, surovina } from './vzorce';
 
+export const SUROVINY = [
+    { nazev: 'Stavební materiál', ikona: '🧱' },
+    { nazev: 'Železo', ikona: '⚙️' },
+    { nazev: 'Ropa', ikona: '🛢️' },
+    { nazev: 'Jídlo', ikona: '🌾' },
+] as const;
+
 /** Strop automatického obnovení rámu (s), Mesto::refresh_time. */
 export const REFRESH_MAX = 300;
 

@@ -6,6 +6,7 @@ import { BUDOVA_IDS, jeBudovaId, type Suroviny } from '../lib/game/vzorce';
 import { spotrebaJednotek, stavSurovin, surovinyPricti, surovinyRefresh, zamkniMesto } from './engine/mesto';
 import { vTransakci } from './engine/transakce';
 import { frontaJednotek, volnaPopulace } from './armada';
+import { obchodniPrehled } from './obchod';
 
 function produkceMesta(m: mesto): Suroviny {
   return [m.surovina1_produkce, m.surovina2_produkce, m.surovina3_produkce, m.surovina4_produkce];
@@ -24,21 +25,7 @@ export class CityService {
     return { s1, s2, s3, s4, sklad: m.sklad, populace: m.populace };
   }
 
-  /** Tržiště zatím účtuje přímo z uložených zásob. */
-  async refreshLegacyResources(userId: number, mestoId: number): Promise<void> {
-    await vTransakci(this.db.client, async tx => {
-      const m = await zamkniMesto(tx, mestoId);
-      if (!m || m.user !== userId) return;
-      const now = Math.max(Math.floor(Date.now() / 1000), m.suroviny_time);
-      const [s1, s2, s3, s4] = stavSurovin(m, now);
-      await tx.mesto.update({
-        where: { id: mestoId },
-        data: { surovina1: s1, surovina2: s2, surovina3: s3, surovina4: s4, suroviny_time: now },
-      });
-    });
-  }
-
-  async getBuildingOverview(userId: number, mestoId: number, sArmanniSpotrebou = false, sVycvikem = false) {
+  async getBuildingOverview(userId: number, mestoId: number, sArmanniSpotrebou = false, sVycvikem = false, sObchodem = false) {
     // Úrovně a fronta musí pocházet ze stejného snapshotu, i když worker právě dokončuje stavbu.
     return this.db.client.$transaction(async tx => {
       const m = await tx.mesto.findFirst({ where: { id: mestoId, user: userId } });
@@ -54,7 +41,8 @@ export class CityService {
       const armanniSpotreba = sArmanniSpotrebou ? await spotrebaJednotek(tx, m) : 0;
       const frontaVycviku = sVycvikem ? frontaJednotek(akce) : [];
       const volniObyvatele = sVycvikem ? await volnaPopulace(tx, m, frontaVycviku) : 0;
-      return { mesto: m, user, now, zasoby, produkce, fronta, nabidky, armanniSpotreba, frontaVycviku, volniObyvatele };
+      const obchod = sObchodem ? await obchodniPrehled(tx, m.b9, akce) : null;
+      return { mesto: m, user, now, zasoby, produkce, fronta, nabidky, armanniSpotreba, frontaVycviku, volniObyvatele, obchod };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
