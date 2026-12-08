@@ -3,9 +3,6 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { DatabaseService } from '@/db/DatabaseService';
 import { getAktualniMesto } from '@/lib/game/aktualniMesto';
-import { MestoRepository } from '@/repositories/MestoRepository';
-import { AkceRepository } from '@/repositories/AkceRepository';
-import { BattleService } from '@/services/BattleService';
 import { CityService } from '@/services/CityService';
 import { dohonStavRequestu } from '@/services/engine/request';
 import { FrontaStaveb, PrehledStaveb, SUROVINY } from '../_components/Stavby';
@@ -15,8 +12,6 @@ export default async function MestoPage() {
   await dohonStavRequestu();
   const { mesto, user } = await getAktualniMesto();
   const db = new DatabaseService();
-  const battle = new BattleService(new MestoRepository(db), new AkceRepository(db), db);
-  await battle.processArrivals(mesto.id);
   const prehled = await new CityService(db).getBuildingOverview(user.id, mesto.id);
   if (!prehled) redirect('/game');
   const { mesto: m, zasoby, produkce, fronta, nabidky, now } = prehled;

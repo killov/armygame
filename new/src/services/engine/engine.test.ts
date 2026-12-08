@@ -3,19 +3,18 @@ import 'reflect-metadata';
 import type { akce, mapa, mesto, podpory, users } from '@prisma/client';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BEZ_NAKLADU, TYP_POHYBU } from '../../lib/armyData';
 import { HODNOTY } from '../../lib/game/data';
 import { spocitejMapuStatu } from '../../lib/game/mapaStatu';
 import { DELKA_OBCHODU, OBCHOD, TYP_OBCHODU } from '../../lib/game/obchod';
-import { AkceRepository } from '../../repositories/AkceRepository';
 import { banka, budovaCas, budovaCena, budovaObyvatele, produkce } from '../../lib/game/vzorce';
 import { MapaRepository } from '../../repositories/MapaRepository';
 import { MestoRepository } from '../../repositories/MestoRepository';
 import { CityFoundingService } from '../CityFoundingService';
-import { BattleService } from '../BattleService';
 import { CityService } from '../CityService';
 import { zaradJednotku } from '../armada';
 import { zaradObchod } from '../obchod';
-import { nactiTrasu, posliPodporu, stahniPodporu } from '../pohyb';
+import { nactiTrasu, posliVypravu, stahniPodporu } from '../pohyb';
 import { dohonStav, zpracujUlohy } from '.';
 import { zpracujAkce } from './akce';
 import { stavSurovin } from './mesto';
@@ -311,12 +310,12 @@ describe('zpracujAkce', () => {
     expect(await prisma.akce.count()).toBe(0);
   });
 
-  it('6: podpora dorazí do cíle i s nákladem a trasa se smaže; útok nechá bitevnímu modulu', async () => {
+  it('6: podpora dorazí do cíle i s nákladem; pozdější útok zatím zůstane na cestě', async () => {
     const CIL = 200;
     await zalozMesto(CIL, { user: 2 });
     const podpora = await zalozAkci({ typ: 6, typ_jednotky: 1, cil: CIL, j1: 5, j6: 2, surovina4: 50, cas: NOW - 10 });
     await prisma.pohyb.create({ data: { akce: podpora.id, x: 1, y: 1, cas: NOW - 20 } });
-    const utok = await zalozAkci({ typ: 6, typ_jednotky: 0, cil: CIL, j1: 3, cas: NOW - 10 });
+    const utok = await zalozAkci({ typ: 6, typ_jednotky: 0, cil: CIL, j1: 3, cas: NOW - 10, dokonceni: NOW + 10 });
 
     expect(await zpracujAkce(prisma, NOW)).toBe(1);
 
@@ -342,12 +341,12 @@ describe('zpracujAkce', () => {
     const cil = await zalozMesto(200, { user: 2, x: 1, y: 1 });
     const start = await prisma.mesto.update({ where: { id: MESTO }, data: { j3: 3 } });
     const pocty = [0, 0, 2, 0, 0, 0, 0, 0];
-    expect(await posliPodporu(prisma, HRAC, MESTO, cil.id, pocty, [61, 0, 0, 0])).toMatchObject({
+    expect(await posliVypravu(prisma, HRAC, MESTO, cil.id, pocty, [61, 0, 0, 0], TYP_POHYBU.Podpora)).toMatchObject({
       success: false,
     });
     expect(await prisma.akce.count()).toBe(0);
 
-    expect(await posliPodporu(prisma, HRAC, MESTO, cil.id, pocty, [30, 0, 0, 0])).toEqual({ success: true });
+    expect(await posliVypravu(prisma, HRAC, MESTO, cil.id, pocty, [30, 0, 0, 0], TYP_POHYBU.Podpora)).toEqual({ success: true });
     expect(await mestoPo()).toMatchObject({ j3: 1, surovina1: start.surovina1 - 30 });
     const tam = await prisma.akce.findFirstOrThrow();
     expect(tam).toMatchObject({ mesto: MESTO, odkud: MESTO, cil: cil.id, j3: 2, surovina1: 30 });
@@ -399,18 +398,70 @@ describe('zpracujAkce', () => {
     });
   });
 
-  it('bitevní služba nechá splatnou podporu hernímu enginu', async () => {
-    const cil = await zalozMesto(200, { user: 2 });
-    const podpora = await zalozAkci({ typ: 6, typ_jednotky: 1, cil: cil.id, j1: 1, cas: NOW, dokonceni: NOW });
-    const db = { client: prisma };
-    const bitvy = new BattleService(new MestoRepository(db), new AkceRepository(db), db);
+  it('útok započítá posádku i podporu, uloží jedno společné hlášení a dopraví kořist až s přeživšími', async () => {
+    const cil = await zalozMesto(200, { user: 2, x: 1, j1: 1, surovina1: 200, surovina2: 70 });
+    await prisma.podpory.create({ data: radek<podpory>('podpory', {
+      mesto: 201, kde: cil.id, j1: 1, j2: 1, surovina2: 5,
+    }) });
+    await prisma.mesto.update({ where: { id: MESTO }, data: { j3: 10 } });
+    const jednotky = [0, 0, 10, 0, 0, 0, 0, 0];
+    expect(await posliVypravu(prisma, cil.user, MESTO, cil.id, jednotky, BEZ_NAKLADU, TYP_POHYBU.Utok))
+      .toMatchObject({ success: false });
+    expect(await posliVypravu(prisma, HRAC, MESTO, cil.id, jednotky, BEZ_NAKLADU, TYP_POHYBU.Utok))
+      .toEqual({ success: true });
+    const tam = await prisma.akce.findFirstOrThrow();
+    expect(await prisma.pohyb.count({ where: { akce: tam.id } })).toBeGreaterThan(0);
+    expect(await zpracujAkce(prisma, tam.dokonceni - 1)).toBe(0);
 
-    await bitvy.processArrivals(cil.id);
-    await bitvy.processArrival(podpora.id);
+    const nahoda = vi.spyOn(Math, 'random').mockReturnValue(0.37);
+    try {
+      const soubezne = await Promise.all([
+        zpracujAkce(prisma, tam.dokonceni), zpracujAkce(prisma, tam.dokonceni),
+      ]);
+      expect(soubezne.sort()).toEqual([0, 1]);
+    } finally {
+      nahoda.mockRestore();
+    }
 
-    expect(await prisma.akce.count({ where: { id: podpora.id } })).toBe(1);
-    expect(await zpracujAkce(prisma, NOW)).toBe(1);
-    expect(await prisma.podpory.findFirstOrThrow()).toMatchObject({ mesto: MESTO, kde: cil.id, j1: 1 });
+    expect(await prisma.bitevni_hlaseni.findMany()).toMatchObject([{
+      akce: tam.id, utocnik: HRAC, obrance: cil.user, vitez: 1, ztraty_utocnika: { j3: 2 },
+      ztraty_obrance: { j1: 2, j2: 1 }, korist: [200, 40, 0, 0],
+    }]);
+    expect(await mestoPo(cil.id)).toMatchObject({ j1: 0, surovina1: 0, surovina2: 35 });
+    expect(await prisma.podpory.count()).toBe(0);
+    expect(await prisma.pohyb.count({ where: { akce: tam.id } })).toBe(0);
+    expect(await mestoPo()).toMatchObject({ j3: 0, surovina1: 1000 });
+
+    const zpet = await prisma.akce.findFirstOrThrow();
+    expect(zpet).toMatchObject({ mesto: MESTO, cil: MESTO, odkud: cil.id, typ_jednotky: 2, j3: 8, surovina1: 200 });
+    const predNavratem = stavSurovin(await mestoPo(), zpet.dokonceni);
+    expect(await zpracujAkce(prisma, zpet.dokonceni)).toBe(1);
+    expect(await mestoPo()).toMatchObject({ j3: 8, surovina1: predNavratem[0] + 200, surovina2: predNavratem[1] + 40 });
+    expect(await zpracujAkce(prisma, zpet.dokonceni)).toBe(0);
+    expect(await prisma.bitevni_hlaseni.count()).toBe(1);
+    expect(await prisma.pohyb.count()).toBe(0);
+  });
+
+  it('prohraný útok zanechá přeživší podporu i její náklad a nic neodveze', async () => {
+    const cil = await zalozMesto(200, { user: 2, x: 1 });
+    const podpora = await prisma.podpory.create({ data: radek<podpory>('podpory', {
+      mesto: 201, kde: cil.id, j1: 2, surovina2: 5,
+    }) });
+    await zalozAkci({ typ: 6, typ_jednotky: 0, cil: cil.id, j3: 1, cas: NOW - 10, dokonceni: NOW });
+    const nahoda = vi.spyOn(Math, 'random').mockReturnValue(0.37);
+    try {
+      expect(await zpracujAkce(prisma, NOW)).toBe(1);
+    } finally {
+      nahoda.mockRestore();
+    }
+
+    expect(await prisma.podpory.findUniqueOrThrow({ where: { id: podpora.id } }))
+      .toMatchObject({ j1: 1, surovina2: 5 });
+    expect(await mestoPo(cil.id)).toMatchObject({ surovina1: cil.surovina1, surovina2: cil.surovina2 });
+    expect(await prisma.bitevni_hlaseni.findFirstOrThrow()).toMatchObject({
+      vitez: 2, ztraty_utocnika: { j3: 1 }, ztraty_obrance: { j1: 1 }, korist: [0, 0, 0, 0],
+    });
+    expect(await prisma.akce.count()).toBe(0);
   });
 
   it('akce v budoucnu nechá být a splatné provede podle času', async () => {

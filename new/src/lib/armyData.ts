@@ -7,6 +7,19 @@ import { chybiciPozadavky } from './vyzkumData';
 
 export type VycvikovaBudova = 10 | 11;
 export type PoctyJednotek = Record<`j${JednotkaId}`, number>;
+export const TYP_POHYBU = { Utok: 0, Podpora: 1, NavratUtoku: 2 } as const;
+export type TypPohybu = (typeof TYP_POHYBU)[keyof typeof TYP_POHYBU];
+export const BEZ_NAKLADU: Suroviny = [0, 0, 0, 0];
+
+export function nakladDoNosnosti([s1, s2, s3, s4]: Suroviny, nosnost: number): Suroviny {
+  // Suroviny se nakládají v pořadí skladových slotů.
+  const vezmi = (pocet: number) => {
+    const nalozeno = Math.min(Math.max(0, pocet), nosnost);
+    nosnost -= nalozeno;
+    return nalozeno;
+  };
+  return [vezmi(s1), vezmi(s2), vezmi(s3), vezmi(s4)];
+}
 
 export function parametryVypravy(jednotky: PoctyJednotek) {
   let nosnost = 0;

@@ -2,9 +2,8 @@
 
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { previewArmyMovementAction, sendArmyMovementAction } from '@/app/actions/army';
-import { sendAttackAction } from '@/app/actions/battle';
 import { Tlacitko } from '@/app/_components/ui/Tlacitko';
-import { casVypravy, parametryVypravy, poctyJednotek } from '@/lib/armyData';
+import { BEZ_NAKLADU, casVypravy, parametryVypravy, poctyJednotek, TYP_POHYBU } from '@/lib/armyData';
 import { LANG, nazevJednotky } from '@/lib/game/lang';
 import { cas } from '@/lib/game/suroviny';
 import type { KrokTrasy, Souradnice } from '@/lib/game/trasa';
@@ -79,11 +78,8 @@ export function SendUnitsForm({ sourceId, targetId, units, canAttack, onSent }: 
         setError('');
         startTransition(async () => {
             try {
-                const result = attack
-                    ? await sendAttackAction(sourceId, targetId, Object.fromEntries(
-                        JEDNOTKA_IDS.filter(id => selected[id - 1] > 0).map(id => [id, selected[id - 1]]),
-                    ))
-                    : await sendArmyMovementAction(sourceId, targetId, 1, selected, cargo);
+                const typ = attack ? TYP_POHYBU.Utok : TYP_POHYBU.Podpora;
+                const result = await sendArmyMovementAction(sourceId, targetId, typ, selected, attack ? BEZ_NAKLADU : cargo);
                 if (result.success) onSent(attack);
                 else setError(result.error ?? 'Jednotky se nepodařilo odeslat.');
             } catch {
@@ -133,17 +129,17 @@ export function SendUnitsForm({ sourceId, targetId, units, canAttack, onSent }: 
                     </fieldset>
                     <p>Nosnost {vaha} / {nosnost}</p>
                     {vaha > nosnost && <p role="status">Náklad překračuje nosnost výpravy.</p>}
-                    {preview?.success ? (
-                        <>
-                            <NahledTrasy start={preview.start} kroky={preview.trasa} />
-                            <p>Délka trasy {(preview.trasa.at(-1)?.[2] ?? 0) / 10} · Doba cesty {minutNaPole
-                                ? cas(casVypravy(preview.trasa.at(-1)?.[2] ?? 0, minutNaPole)) : '—'}</p>
-                        </>
-                    ) : <p role="status">{preview?.error ?? 'Načítám trasu…'}</p>}
                 </>
             )}
+            {preview?.success ? (
+                <>
+                    <NahledTrasy start={preview.start} kroky={preview.trasa} />
+                    <p>Délka trasy {(preview.trasa.at(-1)?.[2] ?? 0) / 10} · Doba cesty {minutNaPole
+                        ? cas(casVypravy(preview.trasa.at(-1)?.[2] ?? 0, minutNaPole)) : '—'}</p>
+                </>
+            ) : <p role="status">{preview?.error ?? 'Načítám trasu…'}</p>}
             {error && <p role="status">{error}</p>}
-            <Tlacitko type="submit" disabled={pending || !minutNaPole || (!attack && (!preview?.success || vaha > nosnost))}>
+            <Tlacitko type="submit" disabled={pending || !minutNaPole || !preview?.success || (!attack && vaha > nosnost)}>
                 {attack ? 'Odeslat útok' : 'Odeslat podporu'}
             </Tlacitko>
         </form>

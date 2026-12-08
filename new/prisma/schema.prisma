@@ -51,6 +51,24 @@ model cesta {
   @@unique([start_x, start_y, target_x, target_y], map: "cesta_smer")
 }
 
+model bitevni_hlaseni {
+  akce            Int    @id
+  cas             Int
+  utocnik         Int
+  obrance         Int
+  mesto_utocnika  String @db.VarChar(100)
+  mesto_obrance   String @db.VarChar(100)
+  vitez           Int?
+  stesti          Int
+  kola            Int
+  ztraty_utocnika Json
+  ztraty_obrance  Json
+  korist          Json
+
+  @@index([utocnik, cas])
+  @@index([obrance, cas])
+}
+
 model chat {
   id   Int    @id @default(autoincrement())
   u1   Int

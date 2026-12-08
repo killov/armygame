@@ -1,5 +1,5 @@
 import { Odpocet } from '@/app/_components/ui/Odpocet';
-import type { PoctyJednotek } from '@/lib/armyData';
+import { TYP_POHYBU, type PoctyJednotek } from '@/lib/armyData';
 import { LANG, nazevJednotky } from '@/lib/game/lang';
 import { JEDNOTKA_IDS } from '@/lib/game/vzorce';
 import { DatabaseService } from '@/db/DatabaseService';
@@ -55,12 +55,13 @@ export async function PrehledPohybu({ mestoId }: { mestoId: number }) {
                             <ul className={styles.queue}>
                                 {skupina.cesty.map(a => {
                                     const prichod = a.dokonceni || a.cas;
-                                    const typ = a.typ_jednotky !== 1 ? 'Útok'
+                                    const typ = a.typ_jednotky === TYP_POHYBU.Utok ? 'Útok'
+                                        : a.typ_jednotky === TYP_POHYBU.NavratUtoku ? 'Návrat z útoku'
                                         : a.mesto === a.cil && a.odkud !== null && a.odkud !== a.mesto ? 'Návrat podpory' : 'Podpora';
                                     return (
                                         <li key={a.id}>
                                             <strong>{typ}</strong> · {nazev(a.odkud ?? a.mesto)} → {nazev(a.cil)}
-                                            {prichod !== null && <> · <Odpocet konec={prichod} opakovatObnovu={a.typ_jednotky === 1} /></>}
+                                            {prichod !== null && <> · <Odpocet konec={prichod} opakovatObnovu /></>}
                                             <Pocty jednotky={a} />
                                             <Naklad obsah={[a.surovina1, a.surovina2, a.surovina3, a.surovina4]} />
                                         </li>

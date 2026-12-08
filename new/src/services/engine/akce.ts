@@ -1,7 +1,9 @@
 // Port inc/akce.php: provede akce s `cas <= now` v pořadí podle času, každou v samostatné transakci.
-import type { akce, Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type akce, type PrismaClient } from '@prisma/client';
+import { TYP_POHYBU } from '../../lib/armyData';
 import { OBCHOD, TYP_OBCHODU } from '../../lib/game/obchod';
 import { banka, BUDOVA_IDS, JEDNOTKA_IDS, penize, VYZKUM_IDS } from '../../lib/game/vzorce';
+import { dorucUtok } from './bitva';
 import { surovinyPricti, surovinyRefresh, zamkniMesta, zamkniMesto } from './mesto';
 import { vTransakci, type Tx } from './transakce';
 import { zamkniUcet } from './ucty';
@@ -9,10 +11,14 @@ import { naplanujUlohu, ULOHA } from './ulohy';
 
 /** akce.typ */
 const AKCE = { Stavba: 1, VyzkumHrace: 2, Obchod: TYP_OBCHODU, VyzkumJednotky: 4, Vycvik: 5, Pohyb: 6 } as const;
-/** akce.typ_jednotky pohybu, který předloha zpracovává (podpora). Útoky řeší bitevní modul. */
-const POHYB_PODPORA = 1;
+const TYPY_POHYBU = Prisma.join(Object.values(TYP_POHYBU));
+// Starší útoky měly v cas odchod, zatímco dokonceni vždy znamenalo příchod.
+const casAkce = Prisma.sql`CASE WHEN a.typ = ${AKCE.Pohyb} AND a.typ_jednotky = ${TYP_POHYBU.Utok}
+  THEN COALESCE(NULLIF(a.dokonceni, 0), a.cas) ELSE a.cas END`;
+const casPredchozihoPohybu = Prisma.sql`CASE WHEN pred.typ_jednotky = ${TYP_POHYBU.Utok}
+  THEN COALESCE(NULLIF(pred.dokonceni, 0), pred.cas) ELSE pred.cas END`;
 
-/** WHERE `cas` <= now vylučuje NULL, takže splatná akce čas vždy má. */
+/** WHERE vylučuje NULL, takže splatná akce má čas události vždy. */
 type SplatnaAkce = akce & { cas: number };
 
 /** Akce, kterou nejde provést nikdy (neznámý typ, id mimo rozsah) — jediná, kterou engine zahodí. */
@@ -38,18 +44,28 @@ export async function zpracujAkce(prisma: PrismaClient, now: number): Promise<nu
       const provedena = await vTransakci(prisma, async (tx) => {
         // Předchůdce ve stejném městě musí být vidět i během jeho dokončování jiným workerem.
         // Obyčejné čtení v poddotazu vidí poslední commit a chrání pořadí při SKIP LOCKED.
-        const [a] = await tx.$queryRaw<SplatnaAkce[]>`
-          SELECT a.* FROM akce a
-          WHERE a.cas <= ${now} AND (a.typ <> ${AKCE.Pohyb} OR a.typ_jednotky = ${POHYB_PODPORA})
+        const [a] = await tx.$queryRaw<(akce & { cas_udalosti: number })[]>`
+          SELECT a.*, ${casAkce} AS cas_udalosti FROM akce a
+          WHERE ${casAkce} <= ${now} AND (a.typ <> ${AKCE.Pohyb} OR a.typ_jednotky IN (${TYPY_POHYBU}))
             AND (a.typ NOT IN (${AKCE.VyzkumJednotky}, ${AKCE.Vycvik}) OR NOT EXISTS (
               SELECT 1 FROM akce pred
               WHERE pred.mesto = a.mesto AND pred.typ IN (${AKCE.VyzkumJednotky}, ${AKCE.Vycvik})
                 AND (pred.cas < a.cas OR (pred.cas = a.cas AND pred.id < a.id))
             ))
-          ORDER BY a.cas, a.id
+            AND (a.typ <> ${AKCE.Pohyb} OR NOT EXISTS (
+              SELECT 1 FROM akce pred
+              WHERE pred.typ = ${AKCE.Pohyb} AND pred.typ_jednotky IN (${TYPY_POHYBU})
+                AND (pred.mesto IN (a.mesto, a.cil) OR pred.cil IN (a.mesto, a.cil))
+                AND (${casPredchozihoPohybu} < ${casAkce}
+                  OR (${casPredchozihoPohybu} = ${casAkce} AND pred.id < a.id))
+            ))
+          ORDER BY cas_udalosti, a.id
           LIMIT 1
           FOR UPDATE SKIP LOCKED`;
-        if (a) await proved(tx, a);
+        if (a) {
+          const { cas_udalosti, ...akce } = a;
+          await proved(tx, { ...akce, cas: cas_udalosti });
+        }
         return a !== undefined;
       });
       if (!provedena) return pocet;
@@ -86,6 +102,7 @@ async function proved(tx: Tx, a: SplatnaAkce): Promise<void> {
     case AKCE.Vycvik:
       return vycvicKus(tx, a);
     case AKCE.Pohyb:
+      if (a.typ_jednotky === TYP_POHYBU.Utok) return dorucUtok(tx, a, a.cas);
       return dorucPodporu(tx, a);
     default:
       throw new VadnaAkceError(a, `neznámý typ akce ${a.typ}`);
@@ -179,7 +196,7 @@ async function dorucPodporu(tx: Tx, a: SplatnaAkce): Promise<void> {
 
   const jednotky = { j1: a.j1, j2: a.j2, j3: a.j3, j4: a.j4, j5: a.j5, j6: a.j6, j7: a.j7, j8: a.j8 };
   const naklad = { surovina1: a.surovina1 ?? 0, surovina2: a.surovina2 ?? 0, surovina3: a.surovina3 ?? 0, surovina4: a.surovina4 ?? 0 };
-  if (a.mesto === a.cil && a.odkud !== null && a.odkud !== a.mesto) {
+  if (a.typ_jednotky === TYP_POHYBU.NavratUtoku || (a.mesto === a.cil && a.odkud !== null && a.odkud !== a.mesto)) {
     const posadka = {
       j1: cil.j1 + a.j1, j2: cil.j2 + a.j2, j3: cil.j3 + a.j3, j4: cil.j4 + a.j4,
       j5: cil.j5 + a.j5, j6: cil.j6 + a.j6, j7: cil.j7 + a.j7, j8: cil.j8 + a.j8,

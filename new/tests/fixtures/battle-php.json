@@ -1,0 +1,320 @@
+{
+    "units": {
+        "infantry": {
+            "attack": 17,
+            "shield": 3,
+            "health": 23
+        },
+        "tank": {
+            "attack": 31,
+            "shield": 19,
+            "health": 44
+        },
+        "carrier": {
+            "attack": 4,
+            "shield": 7,
+            "health": 16
+        }
+    },
+    "output": [
+        {
+            "name": "mixed with attack advantage",
+            "luck": -12,
+            "draws": [
+                48000,
+                76000,
+                25000
+            ],
+            "result": {
+                "winner": 1,
+                "winnerId": 101,
+                "luck": -12,
+                "log": [
+                    {
+                        "round": 1,
+                        "side1": {
+                            "infantry": 3,
+                            "tank": 2
+                        },
+                        "side2": {
+                            "tank": 1,
+                            "carrier": 1
+                        }
+                    },
+                    {
+                        "round": 2,
+                        "side1": {
+                            "infantry": 2,
+                            "tank": 2
+                        },
+                        "side2": {
+                            "tank": 0,
+                            "carrier": 0
+                        }
+                    }
+                ]
+            },
+            "side1": {
+                "infantry": 4,
+                "tank": 2
+            },
+            "side2": {
+                "tank": 2,
+                "carrier": 3
+            },
+            "usedDraws": 8
+        },
+        {
+            "name": "defender wins",
+            "luck": 12,
+            "draws": [],
+            "result": {
+                "winner": 2,
+                "winnerId": 202,
+                "luck": 12,
+                "log": [
+                    {
+                        "round": 1,
+                        "side1": {
+                            "carrier": 0
+                        },
+                        "side2": {
+                            "tank": 3
+                        }
+                    }
+                ]
+            },
+            "side1": {
+                "carrier": 1
+            },
+            "side2": {
+                "tank": 3
+            },
+            "usedDraws": 2
+        },
+        {
+            "name": "attacker wins",
+            "luck": -10,
+            "draws": [],
+            "result": {
+                "winner": 1,
+                "winnerId": 101,
+                "luck": -10,
+                "log": [
+                    {
+                        "round": 1,
+                        "side1": {
+                            "tank": 3
+                        },
+                        "side2": {
+                            "carrier": 0
+                        }
+                    }
+                ]
+            },
+            "side1": {
+                "tank": 3
+            },
+            "side2": {
+                "carrier": 1
+            },
+            "usedDraws": 2
+        },
+        {
+            "name": "both sides fall",
+            "luck": 1,
+            "draws": [],
+            "result": {
+                "winner": null,
+                "winnerId": null,
+                "luck": 1,
+                "log": [
+                    {
+                        "round": 1,
+                        "side1": {
+                            "infantry": 1
+                        },
+                        "side2": {
+                            "infantry": 1
+                        }
+                    },
+                    {
+                        "round": 2,
+                        "side1": {
+                            "infantry": 0
+                        },
+                        "side2": {
+                            "infantry": 0
+                        }
+                    }
+                ]
+            },
+            "side1": {
+                "infantry": 2
+            },
+            "side2": {
+                "infantry": 2
+            },
+            "usedDraws": 4
+        },
+        {
+            "name": "five rounds with defense bonus",
+            "luck": 2,
+            "draws": [],
+            "result": {
+                "winner": null,
+                "winnerId": null,
+                "luck": 2,
+                "log": [
+                    {
+                        "round": 1,
+                        "side1": {
+                            "carrier": 3
+                        },
+                        "side2": {
+                            "carrier": 3
+                        }
+                    },
+                    {
+                        "round": 2,
+                        "side1": {
+                            "carrier": 3
+                        },
+                        "side2": {
+                            "carrier": 3
+                        }
+                    },
+                    {
+                        "round": 3,
+                        "side1": {
+                            "carrier": 3
+                        },
+                        "side2": {
+                            "carrier": 3
+                        }
+                    },
+                    {
+                        "round": 4,
+                        "side1": {
+                            "carrier": 2
+                        },
+                        "side2": {
+                            "carrier": 2
+                        }
+                    },
+                    {
+                        "round": 5,
+                        "side1": {
+                            "carrier": 1
+                        },
+                        "side2": {
+                            "carrier": 1
+                        }
+                    }
+                ]
+            },
+            "side1": {
+                "carrier": 3
+            },
+            "side2": {
+                "carrier": 3
+            },
+            "usedDraws": 4
+        },
+        {
+            "name": "empty defender",
+            "luck": 1,
+            "draws": [],
+            "result": {
+                "winner": 1,
+                "winnerId": 101,
+                "luck": 1,
+                "log": [
+                    {
+                        "round": 1,
+                        "side1": {
+                            "carrier": 3
+                        },
+                        "side2": {}
+                    }
+                ]
+            },
+            "side1": {
+                "carrier": 3
+            },
+            "side2": {},
+            "usedDraws": 1
+        },
+        {
+            "name": "zero luck draw and boundary",
+            "luck": 0,
+            "draws": [
+                0,
+                100000
+            ],
+            "result": {
+                "winner": 1,
+                "winnerId": 101,
+                "luck": 0,
+                "log": [
+                    {
+                        "round": 1,
+                        "side1": {
+                            "infantry": 3
+                        },
+                        "side2": {
+                            "tank": 0
+                        }
+                    }
+                ]
+            },
+            "side1": {
+                "infantry": 3
+            },
+            "side2": {
+                "tank": 1
+            },
+            "usedDraws": 3
+        },
+        {
+            "name": "rollback after boundary draw",
+            "luck": -10,
+            "draws": [
+                37123,
+                100000
+            ],
+            "result": {
+                "winner": 1,
+                "winnerId": 101,
+                "luck": -10,
+                "log": [
+                    {
+                        "round": 1,
+                        "side1": {
+                            "tank": 3
+                        },
+                        "side2": {
+                            "carrier": 3
+                        }
+                    },
+                    {
+                        "round": 2,
+                        "side1": {
+                            "tank": 3
+                        },
+                        "side2": {
+                            "carrier": 0
+                        }
+                    }
+                ]
+            },
+            "side1": {
+                "tank": 3
+            },
+            "side2": {
+                "carrier": 3
+            },
+            "usedDraws": 6
+        }
+    ]
+}
