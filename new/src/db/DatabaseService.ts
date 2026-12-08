@@ -6,10 +6,8 @@ export class DatabaseService {
     public readonly client: PrismaClient;
 
     constructor() {
-        // V produkci je dobré držet jednu instanci PrismaClient,
-        // v dev prostředí v Next.js by se měla cachovat kvůli hot-reloading.
+        // Každý proces sdílí jeden pool připojení i přes opakované požadavky mapy.
         const globalForPrisma = global as unknown as { prisma: PrismaClient };
-        this.client = globalForPrisma.prisma || new PrismaClient();
-        if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = this.client;
+        this.client = globalForPrisma.prisma ??= new PrismaClient();
     }
 }

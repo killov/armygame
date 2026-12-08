@@ -30,6 +30,7 @@ export interface RamData {
     /** Za kolik sekund rám obnovit (Mesto::refresh_time). */
     refresh: number;
     penize: number;
+    stat: number;
     mesto: RamMesto;
     mesta: { id: number; jmeno: string; x: number; y: number }[];
     /** j1–j8 včetně podpor. */
@@ -48,8 +49,9 @@ export function HerniRam({ data, children }: { data: RamData; children: React.Re
     // bez efektu (game.hidemap v page_go).
     const [mapaNa, setMapaNa] = useState<string | null>(null);
     const [levoNa, setLevoNa] = useState<string | null>(null);
-    const mapa = mapaNa === pathname;
+    const mapa = pathname === '/game/mapa' || mapaNa === pathname;
     const levo = levoNa === pathname;
+    const home = data.mesta.find(({ id }) => id === data.mesto.id)!;
 
     // game.data_load po refresh sekundách; nový render ze serveru časovač natáhne znovu.
     useEffect(() => {
@@ -60,7 +62,7 @@ export function HerniRam({ data, children }: { data: RamData; children: React.Re
     return (
         <HerniHodiny serverNow={data.serverNow}>
             <HlaskaProvider>
-                <MapaPozadi />
+                <MapaPozadi home={home} ownState={data.stat} units={data.vlastniJednotky} interactive={mapa} />
                 <HorniLista data={data} onMapa={() => setMapaNa(pathname)} onOkno={() => setMapaNa(null)} />
                 <div id="celek" className={`${styles.celek} ${mapa ? styles.celekSkryty : ''}`}>
                     <Okno id="obsah">{children}</Okno>

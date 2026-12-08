@@ -1,7 +1,9 @@
 // Operace nad městem sdílené akcemi a hladomorem — port Mesto::suroviny_refresh a suroviny_pricti.
 import { Prisma, type mesto } from '@prisma/client';
 import { HODNOTY } from '../../lib/game/data';
+import { citySpriteTier, tileBlock } from '../../lib/game/mapBlocks';
 import { PECHOTA_IDS, produkce, sklad, spotreba, surovina, type Suroviny } from '../../lib/game/vzorce';
+import { bumpMapBlocks } from '../../repositories/mapBlockVersions';
 import type { Tx } from './transakce';
 
 export type { Suroviny } from '../../lib/game/vzorce';
@@ -74,6 +76,9 @@ export async function surovinyRefresh(tx: Tx, m: mesto, time: number): Promise<v
       populace,
     },
   });
+  if (citySpriteTier(populace) !== citySpriteTier(m.populace)) {
+    await bumpMapBlocks(tx, [tileBlock(m.x, m.y)]);
+  }
 }
 
 /**

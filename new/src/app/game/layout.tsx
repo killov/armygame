@@ -28,6 +28,7 @@ export default async function GameLayout({ children }: { children: React.ReactNo
                 serverNow,
                 refresh: refreshCas(nejblizsiAkce, ted),
                 penize: penize(user.penize, user.banka),
+                stat: user.stat,
                 mesto: {
                     id: mesto.id,
                     jmeno: mesto.jmeno,

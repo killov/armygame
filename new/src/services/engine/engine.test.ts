@@ -6,6 +6,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { HODNOTY } from '../../lib/game/data';
 import { spocitejMapuStatu } from '../../lib/game/mapaStatu';
 import { banka, budovaCas, budovaCena, budovaObyvatele, produkce } from '../../lib/game/vzorce';
+import { MapaRepository } from '../../repositories/MapaRepository';
+import { MestoRepository } from '../../repositories/MestoRepository';
+import { CityFoundingService } from '../CityFoundingService';
 import { CityService } from '../CityService';
 import { dohonStav, zpracujUlohy } from '.';
 import { zpracujAkce } from './akce';
@@ -55,6 +58,44 @@ function zalozAkci(data: Partial<akce>) {
 
 const mestoPo = (id = MESTO) => prisma.mesto.findUniqueOrThrow({ where: { id } });
 const hracPo = () => prisma.users.findUniqueOrThrow({ where: { id: HRAC } });
+
+describe('bloky mapy', () => {
+  it('vrátí skutečný terén, nezměněný blok přeskočí a při založení i přejmenování zvedne verzi', async () => {
+    const newPlayer = 2;
+    await prisma.users.create({ data: radek<users>('users', { id: newPlayer, jmeno: 'novyhrac' }) });
+    await prisma.mesto.update({ where: { id: MESTO }, data: { x: -10, y: -10 } });
+    await prisma.mapa_bloky.createMany({ data: [{ x: 0, y: 0, verze: 3 }, { x: 1, y: 0, verze: 7 }] });
+    // Při počtu 0 padne výběr v severovýchodním kvadrantu vždy na jedno z těchto polí.
+    await prisma.mapa.createMany({
+      data: [
+        radek<mapa>('mapa', { x: 0, y: 1 }),
+        radek<mapa>('mapa', { x: 1, y: 0 }),
+        radek<mapa>('mapa', { x: 3, y: 4, typ: 3, hrana: 5 }),
+      ],
+    });
+
+    const db = { client: prisma };
+    const mapaRepo = new MapaRepository(db);
+    const mestoRepo = new MestoRepository(db);
+    const unknown = { x: 0, y: 0, version: null };
+    const known = { ...unknown, version: 3 };
+    const [initial] = await mapaRepo.changedBlocks([unknown]);
+    expect(initial.version).toBe(3);
+    expect(initial.tiles).toContainEqual({ x: 3, y: 4, typ: 3, hrana: 5, stat: 0, hranice: 0, city: null });
+    expect(await mapaRepo.changedBlocks([known])).toEqual([]);
+
+    const id = await new CityFoundingService(mestoRepo, mapaRepo, db).zalozMesto(newPlayer, 'novyhrac', 'Nové', 0);
+    const changed = await mapaRepo.changedBlocks([known, { x: 1, y: 0, version: 7 }]);
+    expect(changed).toHaveLength(1);
+    expect(changed[0].version).toBe(4);
+    expect(changed[0].tiles).toContainEqual(expect.objectContaining({ typ: 1, city: { id, name: 'Nové', tier: 0 } }));
+
+    await mestoRepo.rename(await prisma.mesto.findUniqueOrThrow({ where: { id } }), 'Přejmenované');
+    const [renamed] = await mapaRepo.changedBlocks([{ ...known, version: 4 }]);
+    expect(renamed.version).toBe(5);
+    expect(renamed.tiles).toContainEqual(expect.objectContaining({ city: { id, name: 'Přejmenované', tier: 0 } }));
+  });
+});
 
 describe('zadání stavby', () => {
   it('účtuje opakované stavby podle cílové úrovně a při souběhu nepřekročí tři sloty', async () => {

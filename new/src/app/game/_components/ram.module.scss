@@ -9,7 +9,7 @@ $levo: 250px;
 $gradient-lista: linear-gradient(#aaaaaa, #cccccc, #cccccc, #bebebe, #cccccc, #cccccc, #cfcfcf, #dddddd, #cbcbcb);
 $gradient: linear-gradient(#bebebe, #cccccc, #cccccc, #cfcfcf, #dddddd, #cbcbcb);
 
-// #back — místo mapy zatím jen pozadí, skutečná mapa je ARM-9.
+// #back — mapa pod herními okny.
 .back {
   position: fixed;
   top: $lista;
@@ -18,10 +18,7 @@ $gradient: linear-gradient(#bebebe, #cccccc, #cccccc, #cfcfcf, #dddddd, #cbcbcb)
   bottom: 0;
   z-index: 0;
   overflow: hidden;
-  background-color: #63903d;
-  background-image:
-    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.08) 0 1px, transparent 1px 30px),
-    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.08) 0 1px, transparent 1px 30px);
+  background-color: #72a645;
 
   @media (max-width: $mobile) {
     top: $lista-mobil;

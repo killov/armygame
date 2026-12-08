@@ -1,7 +1,9 @@
 // Port zpracování tabulky `tasks` z bin/daemon.php (mapa_pocitej, statistika, nový blok mapy).
 // Render obrázků bloků do www/mapacache a rozeslání mapa_refresh přes websocket sem nepatří (ARM-14).
 import { Prisma, type PrismaClient, type tasks } from '@prisma/client';
+import { tileBlock, type BlockPosition } from '../../lib/game/mapBlocks';
 import { spocitejMapuStatu } from '../../lib/game/mapaStatu';
+import { bumpMapBlocks } from '../../repositories/mapBlockVersions';
 import { vTransakci, type Tx } from './transakce';
 
 /** tasks.typ podle inc/classes/Task.php */
@@ -32,15 +34,10 @@ export async function zpracujUlohy(prisma: PrismaClient): Promise<void> {
         SELECT * FROM tasks WHERE pro = ${PRO_DAEMON} ORDER BY id FOR UPDATE SKIP LOCKED`;
       if (ulohy.length === 0) return;
 
-      if (ulohy.some((u) => u.typ === ULOHA.Mapa)) await mapaPocitej(tx);
+      const zmeneneBloky = ulohy.some((u) => u.typ === ULOHA.Mapa) ? await mapaPocitej(tx) : [];
       if (ulohy.some((u) => u.typ === ULOHA.Statistika)) await statistika(tx);
       const bloky = ulohy.filter((u) => u.typ === ULOHA.MapaBlok);
-      if (bloky.length > 0) {
-        // Verze je klíč cache obrázku bloku — zvednutím ho zneplatní, render obrázku sem nepatří.
-        await tx.$executeRaw`
-          UPDATE mapa_bloky SET verze = verze + 1
-          WHERE (x, y) IN (${Prisma.join(bloky.map((b) => Prisma.sql`(${b.x}, ${b.y})`))})`;
-      }
+      await bumpMapBlocks(tx, [...zmeneneBloky, ...bloky]);
 
       await tx.tasks.deleteMany({ where: { id: { in: ulohy.map((u) => u.id) } } });
     },
@@ -49,7 +46,7 @@ export async function zpracujUlohy(prisma: PrismaClient): Promise<void> {
 }
 
 /** mapa_pocitej — přepočítá státní příslušnost a hranice polí a zapíše jen změněná pole. */
-async function mapaPocitej(tx: Tx): Promise<void> {
+async function mapaPocitej(tx: Tx): Promise<BlockPosition[]> {
   const mesta = await tx.mesto.findMany({
     where: { typ: 1 },
     select: { x: true, y: true, stat: true, populace: true },
@@ -58,9 +55,12 @@ async function mapaPocitej(tx: Tx): Promise<void> {
   const mapa = spocitejMapuStatu(mesta);
   const pole = await tx.mapa.findMany({ select: { id: true, x: true, y: true, stat: true, hranice: true, dom: true } });
 
+  const zmeneneBloky: BlockPosition[] = [];
   const zmeny = pole.flatMap((p) => {
     const nove = mapa.pole(p.x, p.y);
-    const zmena = nove.stat !== p.stat || nove.hranice !== p.hranice || nove.dom !== p.dom;
+    const zmenaHranic = nove.stat !== p.stat || nove.hranice !== p.hranice;
+    if (zmenaHranic) zmeneneBloky.push(tileBlock(p.x, p.y));
+    const zmena = zmenaHranic || nove.dom !== p.dom;
     return zmena ? [{ id: p.id, ...nove }] : [];
   });
 
@@ -75,6 +75,7 @@ async function mapaPocitej(tx: Tx): Promise<void> {
       UPDATE mapa SET stat = ${pripad('stat')}, hranice = ${pripad('hranice')}, dom = ${pripad('dom')}
       WHERE id IN (${Prisma.join(davka.map((z) => z.id))})`;
   }
+  return zmeneneBloky;
 }
 
 /**

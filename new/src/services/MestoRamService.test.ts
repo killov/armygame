@@ -16,7 +16,7 @@ function setup(mesta: mesto[], aktualni: number) {
     const mestoRepo = {
         getByUserId: vi.fn(async (userId: number) => mesta.filter((x) => x.user === userId)),
         getById: vi.fn(async (id: number) => mesta.find((x) => x.id === id) ?? null),
-        update: vi.fn(async (id: number, data: Partial<mesto>) => ({ ...m(id, HRAC), ...data })),
+        rename: vi.fn(async () => true),
     };
     const userRepo = { update: vi.fn(async (id: number, data: Partial<users>) => ({ ...user, ...data })) };
     const service = new MestoRamService(mestoRepo as unknown as MestoRepository, userRepo as unknown as UserRepository);
@@ -66,15 +66,14 @@ describe('prejmenuj', () => {
     it('mění jen aktuální město hráče', async () => {
         const { service, user, mestoRepo } = setup([m(10, HRAC), m(20, HRAC)], 20);
         expect(await service.prejmenuj(user, ' <b>Nové</b> ')).toEqual({ chyba: 0, jmeno: 'Nové' });
-        expect(mestoRepo.update).toHaveBeenCalledTimes(1);
-        expect(mestoRepo.update).toHaveBeenCalledWith(20, { jmeno: 'Nové' });
+        expect(mestoRepo.rename).toHaveBeenCalledExactlyOnceWith(m(20, HRAC), 'Nové');
     });
 
     it('neplatné jméno nic nezapíše', async () => {
         const { service, user, mestoRepo } = setup([m(10, HRAC)], 10);
         expect((await service.prejmenuj(user, '<i></i>')).chyba).toBe(1);
         expect((await service.prejmenuj(user, 'x'.repeat(21))).chyba).toBe(2);
-        expect(mestoRepo.update).not.toHaveBeenCalled();
+        expect(mestoRepo.rename).not.toHaveBeenCalled();
     });
 });
 

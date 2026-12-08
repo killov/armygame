@@ -2,6 +2,19 @@ import { component } from "ironbean";
 import { DatabaseService } from "../db/DatabaseService";
 import { mesto } from "@prisma/client";
 import { Smer, kvadrantWhere } from "../lib/game/vytvorMesto";
+import { tileBlock } from "../lib/game/mapBlocks";
+import { bumpMapBlocks } from "./mapBlockVersions";
+
+export interface MapCityDetail {
+    id: number;
+    name: string;
+    x: number;
+    y: number;
+    population: number;
+    player: string;
+    state: string;
+    own: boolean;
+}
 
 @component
 export class MestoRepository {
@@ -15,6 +28,25 @@ export class MestoRepository {
         return this.db.client.mesto.findMany({ where: { user: userId } });
     }
 
+    async mapCityDetail(id: number, userId: number): Promise<MapCityDetail | null> {
+        const city = await this.db.client.mesto.findUnique({
+            where: { id, typ: 1 },
+            select: { id: true, x: true, y: true, jmeno: true, populace: true, user: true, userjmeno: true, stat: true, statjmeno: true },
+        });
+        if (!city) return null;
+
+        return {
+            id: city.id,
+            name: city.jmeno,
+            x: city.x,
+            y: city.y,
+            population: city.populace,
+            player: city.userjmeno,
+            state: city.stat === 0 ? '' : city.statjmeno,
+            own: city.user === userId,
+        };
+    }
+
     async countVKvadrantu(smer: Smer): Promise<number> {
         return this.db.client.mesto.count({ where: kvadrantWhere(smer) });
     }
@@ -25,6 +57,18 @@ export class MestoRepository {
 
     async update(id: number, data: Partial<mesto>): Promise<mesto> {
         return this.db.client.mesto.update({ where: { id }, data });
+    }
+
+    async rename(city: Pick<mesto, 'id' | 'user' | 'x' | 'y'>, name: string): Promise<boolean> {
+        return this.db.client.$transaction(async (tx) => {
+            const { count } = await tx.mesto.updateMany({
+                where: { id: city.id, user: city.user },
+                data: { jmeno: name },
+            });
+            if (count === 0) return false;
+            await bumpMapBlocks(tx, [tileBlock(city.x, city.y)]);
+            return true;
+        });
     }
 
     /** Mesto::jednotky_podpory_soucet — cizí jednotky podporující město `kde`, sečtené po typech. */

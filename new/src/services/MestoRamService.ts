@@ -45,8 +45,8 @@ export class MestoRamService {
 
     const aktualni = await this.aktualniMesto(user);
     if (!aktualni) return { chyba: 1, jmeno: vysledek.jmeno };
-    await this.mestoRepo.update(aktualni.mesto.id, { jmeno: vysledek.jmeno });
-    return vysledek;
+    if (aktualni.mesto.jmeno === vysledek.jmeno) return vysledek;
+    return await this.mestoRepo.rename(aktualni.mesto, vysledek.jmeno) ? vysledek : { ...vysledek, chyba: 1 };
   }
 
   /** Přepnutí aktuálního města; cizí nebo neexistující id nic nezapíše a vrátí null. */

@@ -2,7 +2,9 @@ import { component } from "ironbean";
 import { DatabaseService } from "../db/DatabaseService";
 import { MapaRepository } from "../repositories/MapaRepository";
 import { MestoRepository } from "../repositories/MestoRepository";
-import { BLOK_SIZE } from "../lib/game/mapGen";
+import { bumpMapBlocks } from "../repositories/mapBlockVersions";
+import { tileBlock } from "../lib/game/mapBlocks";
+import { vTransakci } from "./engine/transakce";
 import {
   HRANICE_SOUSEDE,
   Smer,
@@ -11,8 +13,7 @@ import {
   noveMestoData,
 } from "../lib/game/vytvorMesto";
 
-/** Task::mapa_novejblok a Task::statistika_refresh (inc/classes/Task.php). */
-const TASK_MAPA_NOVY_BLOK = 3;
+/** Task::statistika_refresh (inc/classes/Task.php). */
 const TASK_STATISTIKA = 2;
 
 @component
@@ -37,10 +38,11 @@ export class CityFoundingService {
     for (;;) {
       const { x, y, pole } = await najdiVolnePole(smer, pocet, (px, py) => this.mapaRepo.getFree(px, py));
 
-      const zalozeno = await this.db.client.$transaction(async (tx) => {
+      const zalozeno = await vTransakci(this.db.client, async (tx) => {
         const obsazeno = await tx.mapa.updateMany({ where: { id: pole.id, typ: 0 }, data: { typ: 1 } });
         if (obsazeno.count === 0) return false;
 
+        const changedBlocks = [tileBlock(x, y)];
         const sousede = pole.stat !== 0 ? HRANICE_SOUSEDE[pole.hranice] ?? [] : [];
         if (sousede.length > 0) {
           // Neexistující soused (okraj mapy) se přeskočí — PHP tam dělá UPDATE ... WHERE id = '' naprázdno.
@@ -52,6 +54,7 @@ export class CityFoundingService {
             const soused = sousedniPole.find((p) => p.x === x + s.dx && p.y === y + s.dy);
             if (soused) {
               await tx.mapa.update({ where: { id: soused.id }, data: { hranice: { increment: s.add } } });
+              changedBlocks.push(tileBlock(soused.x, soused.y));
             }
           }
         }
@@ -76,12 +79,8 @@ export class CityFoundingService {
           data: { mesto: pole.id, banka: bankaHrace, penize: Math.min(user.penize, bankaHrace) },
         });
 
-        await tx.tasks.createMany({
-          data: [
-            { pro: 1, typ: TASK_MAPA_NOVY_BLOK, x: Math.floor(x / BLOK_SIZE), y: Math.floor(y / BLOK_SIZE) },
-            { pro: 1, typ: TASK_STATISTIKA, x: 0, y: 0 },
-          ],
-        });
+        await tx.tasks.create({ data: { pro: 1, typ: TASK_STATISTIKA, x: 0, y: 0 } });
+        await bumpMapBlocks(tx, changedBlocks);
         return true;
       });
 
