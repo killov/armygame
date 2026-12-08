@@ -7,14 +7,11 @@ import { dohonStavRequestu } from '@/services/engine/request';
 import { type SurovinaId } from '@/lib/game/data';
 import { nazevBudovy } from '@/lib/game/lang';
 import { banka, jeBudovaId, produkce as hodinovaProdukce, sklad, stavbaUrychleni } from '@/lib/game/vzorce';
-import { JEDNOTKY } from '@/lib/armyData';
-import { VYZKUMY, vyzkumCena, vyzkumCas } from '@/lib/vyzkumData';
-import { Odpocet } from '@/app/_components/ui/Odpocet';
+import { PrehledVyzkumu } from '../../_components/PrehledVyzkumu';
+import { PrehledVycviku } from '../../_components/PrehledVycviku';
 import { getAktualniMesto } from '@/lib/game/aktualniMesto';
 import { CenaStavby, FrontaStaveb, PozadavkyStavby, PrehledStaveb, StavbaAkce, SUROVINY } from '../../_components/Stavby';
 import MarketForm from './MarketForm';
-import TrainForm from './TrainForm';
-import ResearchForm from './ResearchForm';
 
 const BUDOVA_IKONY: Record<number, string> = {
   1: '🏛️', 2: '🧱', 3: '⚙️', 4: '🛢️', 5: '🌾',
@@ -50,12 +47,13 @@ export default async function BuildingDetailPage({ params }: { params: Promise<{
   await dohonStavRequestu();
   const { mesto: city, user: aktualniUser } = await getAktualniMesto();
   const cityService = new CityService(new DatabaseService());
-  if ((buildingId === 9 && city.b9 > 0) || (buildingId === 10 && city.b10 > 0) || (buildingId === 11 && city.b11 > 0)) {
+  if (buildingId === 9 && city.b9 > 0) {
     await cityService.refreshLegacyResources(aktualniUser.id, city.id);
   }
-  const prehled = await cityService.getBuildingOverview(aktualniUser.id, city.id, buildingId === 5);
+  const prehled = await cityService.getBuildingOverview(aktualniUser.id, city.id, buildingId === 5, buildingId === 10 || buildingId === 11);
   if (!prehled) redirect('/game');
-  const { mesto: updatedCity, user, akce: queue, zasoby, produkce, fronta, nabidky, now, armanniSpotreba } = prehled;
+  const { mesto: updatedCity, user, zasoby, produkce, fronta, nabidky, now, armanniSpotreba,
+    frontaVycviku, volniObyvatele } = prehled;
   const nabidka = nabidky[buildingId - 1];
   const { uroven: level, maximum } = nabidka;
 
@@ -134,41 +132,8 @@ export default async function BuildingDetailPage({ params }: { params: Promise<{
             ))}
           </section>
         );
-      // === 7: Research Lab ===
-      case 7: {
-        const activeResearch = queue.some(a => a.typ === 2);
-        const researchList = Object.entries(VYZKUMY).map(([idStr, v]) => {
-          const vId = Number(idStr);
-          const currentLevel = (user?.[`v${vId}` as keyof typeof user] as number) ?? 0;
-          const cena = vyzkumCena(vId, currentLevel);
-          const cas = vyzkumCas(vId, currentLevel);
-          // Check requirements
-          let canResearch = true;
-          for (const [budovaIdStr, minLevel] of Object.entries(v.pozadavkyBudova)) {
-            const bLvl = (updatedCity[`b${budovaIdStr}` as keyof typeof updatedCity] as number) ?? 0;
-            if (bLvl < minLevel) canResearch = false;
-          }
-          for (const [reqIdStr, reqLevel] of Object.entries(v.pozadavkyVyzkum)) {
-            const reqLvl = (user?.[`v${reqIdStr}` as keyof typeof user] as number) ?? 0;
-            if (reqLvl < reqLevel) canResearch = false;
-          }
-          return { id: vId, nazev: v.nazev, emoji: v.emoji, popis: v.popis, currentLevel, maximum: v.maximum, cena, cas, canResearch };
-        });
-
-        return (
-          <>
-            <div style={cardStyle}>
-              <div style={sectionTitleStyle}>🔬 Výzkumy</div>
-              <ResearchForm
-                mestoId={city.id}
-                researches={researchList}
-                penize={user?.penize ?? 0}
-                activeResearch={activeResearch}
-              />
-            </div>
-          </>
-        );
-      }
+      case 7:
+        return <section style={cardStyle}><PrehledVyzkumu mesto={updatedCity} /></section>;
 
       // === 9: Market ===
       case 9: {
@@ -189,80 +154,14 @@ export default async function BuildingDetailPage({ params }: { params: Promise<{
         );
       }
 
-      // === 10: Kasárny (light units 1-4) ===
-      case 10: {
-        const lightUnits = [1, 2, 3, 4].map(id => ({
-          id,
-          nazev: JEDNOTKY[id].nazev,
-          emoji: JEDNOTKY[id].emoji,
-          surovina2: JEDNOTKY[id].surovina2,
-          surovina3: JEDNOTKY[id].surovina3,
-          surovina4: JEDNOTKY[id].surovina4,
-          cas: JEDNOTKY[id].cas,
-        }));
-        const trainQueue = queue.filter(a => a.typ === 5 && a.typ_jednotky >= 1 && a.typ_jednotky <= 4);
+      case 10:
+      case 11:
         return (
-          <>
-            <div style={cardStyle}>
-              <div style={sectionTitleStyle}>⚔️ Trénink pěchoty</div>
-              <TrainForm mestoId={city.id} units={lightUnits} />
-              {trainQueue.length > 0 && (
-                <div style={{ marginTop: '12px' }}>
-                  <div style={{ ...sectionTitleStyle, fontSize: '0.85rem' }}>Fronta tréninku</div>
-                  {trainQueue.map(a => {
-                    const unitCount = [a.j1, a.j2, a.j3, a.j4, a.j5, a.j6, a.j7, a.j8].reduce((s, v) => s + v, 0);
-                    return (
-                      <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', padding: '4px 8px', fontSize: '0.85rem', marginBottom: '4px' }}>
-                        <span>{JEDNOTKY[a.typ_jednotky]?.emoji ?? '⚔️'}</span>
-                        <span style={{ flex: 1, color: '#eee' }}>{unitCount}x {JEDNOTKY[a.typ_jednotky]?.nazev ?? 'Jednotka'}</span>
-                        <Odpocet konec={a.dokonceni} />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </>
+          <section style={cardStyle}>
+            <PrehledVycviku mesto={updatedCity} user={user} budova={buildingId}
+              zasoby={zasoby} fronta={frontaVycviku} populace={volniObyvatele} />
+          </section>
         );
-      }
-
-      // === 11: Dílna (heavy units 5-8) ===
-      case 11: {
-        const heavyUnits = [5, 6, 7, 8].map(id => ({
-          id,
-          nazev: JEDNOTKY[id].nazev,
-          emoji: JEDNOTKY[id].emoji,
-          surovina2: JEDNOTKY[id].surovina2,
-          surovina3: JEDNOTKY[id].surovina3,
-          surovina4: JEDNOTKY[id].surovina4,
-          cas: JEDNOTKY[id].cas,
-        }));
-        const heavyTrainQueue = queue.filter(a => a.typ === 5 && a.typ_jednotky >= 5 && a.typ_jednotky <= 8);
-        return (
-          <>
-            <div style={cardStyle}>
-              <div style={sectionTitleStyle}>🔧 Trénink těžké techniky</div>
-              <TrainForm mestoId={city.id} units={heavyUnits} />
-              {heavyTrainQueue.length > 0 && (
-                <div style={{ marginTop: '12px' }}>
-                  <div style={{ ...sectionTitleStyle, fontSize: '0.85rem' }}>Fronta tréninku</div>
-                  {heavyTrainQueue.map(a => {
-                    const unitCount = [a.j1, a.j2, a.j3, a.j4, a.j5, a.j6, a.j7, a.j8].reduce((s, v) => s + v, 0);
-                    return (
-                      <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', padding: '4px 8px', fontSize: '0.85rem', marginBottom: '4px' }}>
-                        <span>{JEDNOTKY[a.typ_jednotky]?.emoji ?? '🔧'}</span>
-                        <span style={{ flex: 1, color: '#eee' }}>{unitCount}x {JEDNOTKY[a.typ_jednotky]?.nazev ?? 'Jednotka'}</span>
-                        <Odpocet konec={a.dokonceni} />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </>
-        );
-      }
-
 
       case 8:
         return (

@@ -1,107 +1,54 @@
 'use server';
 
 import 'reflect-metadata';
-import { getSession } from '@/lib/session';
+import type { users } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
+import { getSession } from '@/lib/session';
 import { DatabaseService } from '@/db/DatabaseService';
-import { MestoRepository } from '@/repositories/MestoRepository';
-import { AkceRepository } from '@/repositories/AkceRepository';
-import { UserRepository } from '@/repositories/UserRepository';
-import { VYZKUMY, vyzkumCena, vyzkumCas } from '@/lib/vyzkumData';
+import { jeVyzkumId, vyzkumCena, vyzkumCas, vyzkumPozadavky } from '@/lib/vyzkumData';
+import { HODNOTY } from '@/lib/game/data';
+import { penize } from '@/lib/game/vzorce';
+import { unixNow } from '@/services/engine';
+import { zamkniMesto } from '@/services/engine/mesto';
+import { vTransakci } from '@/services/engine/transakce';
 
-export async function startResearchAction(
-  mestoId: number,
-  vyzkumId: number
-): Promise<{ success: boolean; error?: string }> {
+export async function startResearchAction(mestoId: number, vyzkumId: number) {
   const session = await getSession();
   if (!session) return { success: false, error: 'Nejsi přihlášen' };
-
-  const vConfig = VYZKUMY[vyzkumId];
-  if (!vConfig) return { success: false, error: 'Neznámý výzkum' };
-
-  const db = new DatabaseService();
-  const userRepo = new UserRepository(db);
-  const mestoRepo = new MestoRepository(db);
-  const akceRepo = new AkceRepository(db);
-
-  // Načti uživatele
-  const user = await userRepo.getById(session.userId);
-  if (!user) return { success: false, error: 'Uživatel nenalezen' };
-
-  const currentLevel = (user[`v${vyzkumId}` as keyof typeof user] as number) ?? 0;
-
-  if (currentLevel >= vConfig.maximum) {
-    return { success: false, error: 'Výzkum je na maximálním levelu' };
+  if (!jeVyzkumId(vyzkumId)) return { success: false, error: 'Neznámý výzkum' };
+  if (!Number.isInteger(mestoId) || mestoId < 0 || mestoId > 2_147_483_647) {
+    return { success: false, error: 'Město nenalezeno' };
   }
 
-  const cena = vyzkumCena(vyzkumId, currentLevel);
-  const cas = vyzkumCas(vyzkumId, currentLevel);
+  const result = await vTransakci(new DatabaseService().client, async tx => {
+    const mesto = await zamkniMesto(tx, mestoId);
+    if (!mesto || mesto.user !== session.userId) return { success: false, error: 'Nemáš přístup k tomuto městu' };
+    const [user] = await tx.$queryRaw<users[]>`
+      SELECT * FROM users WHERE id = ${session.userId} FOR UPDATE`;
+    if (!user) return { success: false, error: 'Uživatel nenalezen' };
 
-  // Zkontroluj peníze
-  if (user.penize < cena) {
-    return { success: false, error: `Nedostatek peněz (máš ${user.penize}, potřebuješ ${cena})` };
-  }
-
-  // Zkontroluj podmínky budov
-  const mesto = await mestoRepo.getById(mestoId);
-  if (!mesto) return { success: false, error: 'Město nenalezeno' };
-  if (mesto.user !== session.userId) return { success: false, error: 'Nemáš přístup k tomuto městu' };
-
-  for (const [budovaIdStr, minLevel] of Object.entries(vConfig.pozadavkyBudova)) {
-    const budovaId = Number(budovaIdStr);
-    const budovaLevel = (mesto[`b${budovaId}` as keyof typeof mesto] as number) ?? 0;
-    if (budovaLevel < minLevel) {
-      return { success: false, error: `Vyžaduje budovu b${budovaId} na levelu ${minLevel}` };
+    const level = user[`v${vyzkumId}`];
+    if (level >= HODNOTY.vyzkum[vyzkumId].maximum) return { success: false, error: 'Výzkum je na maximální úrovni' };
+    const chybi = vyzkumPozadavky(vyzkumId, mesto, user);
+    if (chybi.length) return { success: false, error: `Nesplněné požadavky: ${chybi.join(', ')}` };
+    const cena = vyzkumCena(vyzkumId, level);
+    const zustatek = penize(user.penize, user.banka);
+    if (zustatek < cena) return { success: false, error: 'Nedostatek peněz' };
+    if (await tx.akce.findFirst({ where: { user: user.id, typ: 2 }, select: { id: true } })) {
+      return { success: false, error: 'Již probíhá výzkum' };
     }
-  }
 
-  // Zkontroluj podmínky výzkumů
-  for (const [reqIdStr, reqLevel] of Object.entries(vConfig.pozadavkyVyzkum)) {
-    const reqId = Number(reqIdStr);
-    const reqCurrentLevel = (user[`v${reqId}` as keyof typeof user] as number) ?? 0;
-    if (reqCurrentLevel < reqLevel) {
-      return { success: false, error: `Vyžaduje výzkum v${reqId} na levelu ${reqLevel}` };
-    }
-  }
-
-  // Zkontroluj aktivní výzkum (typ=2)
-  const pending = await akceRepo.getPendingByMesto(mestoId);
-  const activeResearch = pending.find((a) => a.typ === 2);
-  if (activeResearch) {
-    return { success: false, error: 'Již probíhá výzkum' };
-  }
-
-  // Odečti peníze
-  await userRepo.updatePenize(session.userId, user.penize - cena);
-
-  // Vytvoř akci
-  const now = Math.floor(Date.now() / 1000);
-  await akceRepo.create({
-    user: session.userId,
-    mesto: mestoId,
-    cil: mestoId,
-    budova: vyzkumId,
-    delka: cas,
-    // Engine dokončuje akce podle `cas`, ten je u výzkumu časem dokončení.
-    cas: now + cas,
-    dokonceni: now + cas,
-    typ: 2,
-    typ_jednotky: 0,
-    obchodniku: 0,
-    surovina1: 0,
-    surovina2: 0,
-    surovina3: 0,
-    surovina4: 0,
-    j1: 0,
-    j2: 0,
-    j3: 0,
-    j4: 0,
-    j5: 0,
-    j6: 0,
-    j7: 0,
-    j8: 0,
+    const delka = vyzkumCas(vyzkumId, level, mesto.b7);
+    const konec = unixNow() + delka;
+    await tx.users.update({ where: { id: user.id }, data: { penize: zustatek - cena } });
+    await tx.akce.create({
+      data: {
+        user: user.id, cil: 0, budova: vyzkumId, delka, cas: konec, dokonceni: konec, typ: 2,
+        typ_jednotky: 0, j1: 0, j2: 0, j3: 0, j4: 0, j5: 0, j6: 0, j7: 0, j8: 0,
+      },
+    });
+    return { success: true };
   });
-
-  revalidatePath('/game/vyzkum');
-  return { success: true };
+  if (result.success) revalidatePath('/game', 'layout');
+  return result;
 }

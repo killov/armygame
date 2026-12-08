@@ -1,209 +1,85 @@
-import 'reflect-metadata';
-import { getSession } from '@/lib/session';
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import styles from './page.module.scss';
+import { Odpocet } from '@/app/_components/ui/Odpocet';
 import { DatabaseService } from '@/db/DatabaseService';
-import { MestoRepository } from '@/repositories/MestoRepository';
-import { AkceRepository } from '@/repositories/AkceRepository';
-import { CityService } from '@/services/CityService';
-import { dohonStavRequestu } from '@/services/engine/request';
-import { JEDNOTKY } from '@/lib/armyData';
-import { trainUnitsAction } from '@/app/actions/army';
+import type { PoctyJednotek } from '@/lib/armyData';
 import { getAktualniMesto } from '@/lib/game/aktualniMesto';
+import { nazevBudovy, nazevJednotky } from '@/lib/game/lang';
+import { JEDNOTKA_IDS } from '@/lib/game/vzorce';
+import { vycvikovaFronta } from '@/services/armada';
+import { dohonStavRequestu } from '@/services/engine/request';
+import { FrontaJednotek } from '../_components/PrehledVycviku';
+import styles from '../_components/vycvik.module.scss';
+
+function Pocty({ jednotky }: { jednotky: PoctyJednotek }) {
+  const typy = JEDNOTKA_IDS.filter(id => jednotky[`j${id}`] > 0);
+  if (!typy.length) return <p>Žádné jednotky.</p>;
+  return (
+    <div className={styles.counts}>
+      {typy.map(id => <span key={id}>{nazevJednotky(id)} <strong>{jednotky[`j${id}`]}</strong></span>)}
+    </div>
+  );
+}
 
 export default async function JednotkyPage() {
-  // Session
-  const session = await getSession();
-  if (!session) redirect('/');
-
-  // Services
-  const db = new DatabaseService();
-  const mestoRepo = new MestoRepository(db);
-  const akceRepo = new AkceRepository(db);
-  const cityService = new CityService(db);
-
-  // Město
-  const { mesto: city } = await getAktualniMesto();
-
-  // Zpracuj dokončené stavby a jednotky
   await dohonStavRequestu();
+  const { mesto: { id }, user } = await getAktualniMesto();
+  const db = new DatabaseService().client;
+  const [mesto, cesty, podpory, fronta] = await db.$transaction(async tx => Promise.all([
+    tx.mesto.findFirst({ where: { id, user: user.id } }),
+    tx.akce.findMany({ where: { typ: 6, OR: [{ mesto: id }, { cil: id }] }, orderBy: { cas: 'asc' } }),
+    tx.podpory.findMany({ where: { OR: [{ mesto: id }, { kde: id }] }, orderBy: { id: 'asc' } }),
+    vycvikovaFronta(tx, id),
+  ]));
+  if (!mesto) redirect('/game');
 
-  // Suroviny k aktuálnímu času
-  await cityService.refreshLegacyResources(session.userId, city.id);
-  const resources = await cityService.getResources(city.id);
-
-  // Aktualizované město po zpracování akcí
-  const updatedCity = await mestoRepo.getById(city.id);
-
-  // Fronta výcviku (nezpracované akce typ=5)
-  const allPending = await akceRepo.getPendingByMesto(city.id);
-  const trainQueue = allPending.filter((a) => a.typ === 5);
-
-  // Server Action wrapper
-  async function handleTrain(formData: FormData) {
-    'use server';
-    const mestoId = Number(formData.get('mestoId'));
-    const jednotkaId = Number(formData.get('jednotkaId'));
-    const pocet = Number(formData.get('pocet'));
-    await trainUnitsAction(mestoId, jednotkaId, pocet);
-  }
+  const mestaIds = [...new Set([
+    ...cesty.map(a => a.mesto === id ? a.cil : a.mesto),
+    ...podpory.map(p => p.mesto === id ? p.kde : p.mesto),
+  ])].filter(i => i !== null);
+  const mesta = await db.mesto.findMany({ where: { id: { in: mestaIds } }, select: { id: true, jmeno: true } });
+  const nazvy = new Map(mesta.map(m => [m.id, m.jmeno]));
+  const nazevMesta = (i: number | null) => i === null ? 'Neznámé město' : nazvy.get(i) ?? `Město ${i}`;
 
   return (
-    <div className={styles.page}>
-      <h1 className={styles.title}>Jednotky</h1>
-
-      {/* ===== Přehled jednotek ===== */}
-      <div className={styles.section}>
-        <h2 className={styles.sectionTitle}>Přehled jednotek v městě</h2>
-        {(() => {
-          const unitsInCity = Object.entries(JEDNOTKY).filter(([idStr]) => {
-            const key = `j${idStr}` as keyof typeof updatedCity;
-            return updatedCity && ((updatedCity[key] as number) ?? 0) > 0;
-          });
-
-          if (unitsInCity.length === 0) {
-            return <p className={styles.noUnits}>Žádné jednotky v městě.</p>;
-          }
-
-          return (
-            <table className={styles.overviewTable}>
-              <thead>
-                <tr>
-                  <th>Jednotka</th>
-                  <th>Počet</th>
-                  <th>Rychlost</th>
-                  <th>Nosnost</th>
-                  <th>Nosnost pěchoty</th>
-                </tr>
-              </thead>
-              <tbody>
-                {unitsInCity.map(([idStr, j]) => {
-                  const id = Number(idStr);
-                  const key = `j${id}` as keyof typeof updatedCity;
-                  const count = updatedCity ? ((updatedCity[key] as number) ?? 0) : 0;
-                  return (
-                    <tr key={id}>
-                      <td>
-                        <span className={styles.unitEmoji}>{j.emoji}</span>{' '}
-                        {j.nazev}
-                      </td>
-                      <td>
-                        <span className={styles.unitCount}>{count}</span>
-                      </td>
-                      <td>{j.rychlost}</td>
-                      <td>{j.nosnost > 0 ? j.nosnost : '—'}</td>
-                      <td>{j.nosnostPechoty > 0 ? j.nosnostPechoty : '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          );
-        })()}
-      </div>
-
-      {/* ===== Výcvik jednotek ===== */}
-      <div className={styles.section}>
-        <h2 className={styles.sectionTitle}>Výcvik jednotek</h2>
-        <div className={styles.trainGrid}>
-          {Object.entries(JEDNOTKY).map(([idStr, j]) => {
-            const id = Number(idStr);
-            const hasS2 = resources.s2 >= j.surovina2;
-            const hasS3 = j.surovina3 === 0 || resources.s3 >= j.surovina3;
-            const hasS4 = j.surovina4 === 0 || resources.s4 >= j.surovina4;
-            const canTrain = hasS2 && hasS3 && hasS4;
-
-            const trainTime = j.cas >= 60
-              ? `${Math.floor(j.cas / 60)}m ${j.cas % 60}s`
-              : `${j.cas}s`;
-
-            return (
-              <div key={id} className={styles.trainCard}>
-                <div className={styles.trainCardHeader}>
-                  <span className={styles.trainIcon}>{j.emoji}</span>
-                  <span className={styles.trainName}>{j.nazev}</span>
-                </div>
-
-                <div className={styles.trainCost}>
-                  <span className={hasS2 ? styles.trainCostItem : styles.trainCostItemMissing}>
-                    ⚙️ <strong>{j.surovina2}</strong> Fe
-                  </span>
-                  {j.surovina3 > 0 && (
-                    <span className={hasS3 ? styles.trainCostItem : styles.trainCostItemMissing}>
-                      🛢️ <strong>{j.surovina3}</strong> Ropa
-                    </span>
-                  )}
-                  {j.surovina4 > 0 && (
-                    <span className={hasS4 ? styles.trainCostItem : styles.trainCostItemMissing}>
-                      🌾 <strong>{j.surovina4}</strong> Jídlo
-                    </span>
-                  )}
-                </div>
-
-                <div className={styles.trainTimeRow}>
-                  <span>⏱ {trainTime}/ks</span>
-                  {j.rychlost > 0 && <span>🏃 {j.rychlost}</span>}
-                  {j.nosnostPechoty > 0 && <span>👥 {j.nosnostPechoty} pěch.</span>}
-                </div>
-
-                <form action={handleTrain} className={styles.trainForm}>
-                  <input type="hidden" name="mestoId" value={city.id} />
-                  <input type="hidden" name="jednotkaId" value={id} />
-                  <input
-                    type="number"
-                    name="pocet"
-                    min={1}
-                    max={50}
-                    defaultValue={1}
-                    className={styles.trainInput}
-                  />
-                  <button
-                    type="submit"
-                    className={styles.trainBtn}
-                    disabled={!canTrain}
-                    title={!canTrain ? 'Nedostatek surovin' : undefined}
-                  >
-                    Vycvičit
-                  </button>
-                </form>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ===== Fronta výcviku ===== */}
-      <div className={styles.section}>
-        <h2 className={styles.sectionTitle}>Fronta výcviku</h2>
-        {trainQueue.length === 0 ? (
-          <p className={styles.noQueue}>Fronta výcviku je prázdná.</p>
-        ) : (
-          <div className={styles.queueList}>
-            {trainQueue.map((akce) => {
-              const j = JEDNOTKY[akce.typ_jednotky];
-              const countKey = `j${akce.typ_jednotky}` as keyof typeof akce;
-              const count = (akce[countKey] as number) ?? 0;
-              const dokonceniDate = new Date(akce.dokonceni * 1000);
-              const timeStr = dokonceniDate.toLocaleTimeString('cs-CZ', {
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-              });
-
-              return (
-                <div key={akce.id} className={styles.queueItem}>
-                  <span className={styles.queueEmoji}>{j?.emoji ?? '❓'}</span>
-                  <span className={styles.queueText}>
-                    {j?.nazev ?? `Jednotka ${akce.typ_jednotky}`}{' '}
-                    <span className={styles.queueCount}>×{count}</span>
-                  </span>
-                  <span className={styles.queueTime}>Hotovo: {timeStr}</span>
-                </div>
-              );
-            })}
-          </div>
+    <>
+      <h1>Jednotky</h1>
+      <p><Link href="/game/budovy/10">{nazevBudovy(10)}</Link>{' · '}<Link href="/game/budovy/11">{nazevBudovy(11)}</Link></p>
+      <section>
+        <h2>Doma</h2>
+        <Pocty jednotky={mesto} />
+      </section>
+      <section>
+        <h2>Na cestě</h2>
+        {!cesty.length ? <p>Žádné jednotky na cestě.</p> : (
+          <ul className={styles.queue}>
+            {cesty.map(a => (
+              <li key={a.id}>
+                {a.mesto === id ? `Odchozí do města ${nazevMesta(a.cil)}` : `Příchozí z města ${nazevMesta(a.mesto)}`}
+                {a.cas !== null && <> · <Odpocet konec={a.cas} /></>}
+                <Pocty jednotky={a} />
+              </li>
+            ))}
+          </ul>
         )}
-      </div>
-    </div>
+      </section>
+      <section>
+        <h2>V podpoře</h2>
+        {!podpory.length ? <p>Žádné jednotky v podpoře.</p> : (
+          <ul className={styles.queue}>
+            {podpory.map(p => (
+              <li key={p.id}>
+                {p.mesto === id ? `Vlastní ve městě ${nazevMesta(p.kde)}` : `Přijatá z města ${nazevMesta(p.mesto)}`}
+                <Pocty jednotky={p} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section>
+        <h2>Fronta výcviku</h2>
+        <FrontaJednotek fronta={fronta} />
+      </section>
+    </>
   );
 }

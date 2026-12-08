@@ -5,6 +5,7 @@ import { nabidkaStavby, stavebniFronta } from '../lib/game/stavby';
 import { BUDOVA_IDS, jeBudovaId, type Suroviny } from '../lib/game/vzorce';
 import { spotrebaJednotek, stavSurovin, surovinyPricti, surovinyRefresh, zamkniMesto } from './engine/mesto';
 import { vTransakci } from './engine/transakce';
+import { frontaJednotek, volnaPopulace } from './armada';
 
 function produkceMesta(m: mesto): Suroviny {
   return [m.surovina1_produkce, m.surovina2_produkce, m.surovina3_produkce, m.surovina4_produkce];
@@ -23,7 +24,7 @@ export class CityService {
     return { s1, s2, s3, s4, sklad: m.sklad, populace: m.populace };
   }
 
-  /** Starší výcvik a tržiště zatím účtují přímo z uložených zásob. */
+  /** Tržiště zatím účtuje přímo z uložených zásob. */
   async refreshLegacyResources(userId: number, mestoId: number): Promise<void> {
     await vTransakci(this.db.client, async tx => {
       const m = await zamkniMesto(tx, mestoId);
@@ -37,7 +38,7 @@ export class CityService {
     });
   }
 
-  async getBuildingOverview(userId: number, mestoId: number, sArmanniSpotrebou = false) {
+  async getBuildingOverview(userId: number, mestoId: number, sArmanniSpotrebou = false, sVycvikem = false) {
     // Úrovně a fronta musí pocházet ze stejného snapshotu, i když worker právě dokončuje stavbu.
     return this.db.client.$transaction(async tx => {
       const m = await tx.mesto.findFirst({ where: { id: mestoId, user: userId } });
@@ -51,7 +52,9 @@ export class CityService {
       const fronta = stavebniFronta(m, akce);
       const nabidky = BUDOVA_IDS.map(id => nabidkaStavby(id, m, user, fronta, zasoby, produkce, m.sklad));
       const armanniSpotreba = sArmanniSpotrebou ? await spotrebaJednotek(tx, m) : 0;
-      return { mesto: m, user, akce, now, zasoby, produkce, fronta, nabidky, armanniSpotreba };
+      const frontaVycviku = sVycvikem ? frontaJednotek(akce) : [];
+      const volniObyvatele = sVycvikem ? await volnaPopulace(tx, m, frontaVycviku) : 0;
+      return { mesto: m, user, now, zasoby, produkce, fronta, nabidky, armanniSpotreba, frontaVycviku, volniObyvatele };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 

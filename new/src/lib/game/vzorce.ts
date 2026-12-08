@@ -12,6 +12,14 @@ export const JEDNOTKA_IDS = [1, 2, 3, 4, 5, 6, 7, 8] as const satisfies readonly
 /** Hladomor i spotřeba (Mesto::jednotky_spotreba) počítají jen pěchotu j1–j4. */
 export const PECHOTA_IDS = [1, 2, 3, 4] as const satisfies readonly JednotkaId[];
 
+export function pechotniSpotreba(id: JednotkaId): number {
+  return id <= 4 ? HODNOTY.jednotky[id].spotreba : 0;
+}
+
+export function spotrebaPechoty(pocty: Record<`j${(typeof PECHOTA_IDS)[number]}`, number | null>): number {
+  return PECHOTA_IDS.reduce((sum, id) => sum + (pocty[`j${id}`] ?? 0) * pechotniSpotreba(id), 0);
+}
+
 export type Suroviny = readonly [number, number, number, number];
 export type UrovneBudov = Record<`b${BudovaId}`, number>;
 export type UrovneVyzkumu = Record<`v${VyzkumId}`, number>;
@@ -58,8 +66,8 @@ export function budovaCena(id: BudovaId, cilovaUroven: number): Suroviny {
   return [cena(1), cena(2), cena(3), cena(4)];
 }
 
-export function stavbaUrychleni(hlavniUroven: number): number {
-  return Math.sqrt(1 - (hlavniUroven - 1) / (HODNOTY.budovy[1].maximum + 5));
+export function stavbaUrychleni(uroven: number, maximum = HODNOTY.budovy[1].maximum): number {
+  return Math.sqrt(1 - (uroven - 1) / (maximum + 5));
 }
 
 export function budovaCas(hlavniUroven: number, id: BudovaId, cilovaUroven: number): number {

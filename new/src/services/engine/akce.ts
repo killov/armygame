@@ -36,10 +36,17 @@ export async function zpracujAkce(prisma: PrismaClient, now: number): Promise<nu
   for (;;) {
     try {
       const provedena = await vTransakci(prisma, async (tx) => {
+        // Předchůdce ve stejném městě musí být vidět i během jeho dokončování jiným workerem.
+        // Obyčejné čtení v poddotazu vidí poslední commit a chrání pořadí při SKIP LOCKED.
         const [a] = await tx.$queryRaw<SplatnaAkce[]>`
-          SELECT * FROM akce
-          WHERE cas <= ${now} AND (typ <> ${AKCE.Pohyb} OR typ_jednotky = ${POHYB_PODPORA})
-          ORDER BY cas, id
+          SELECT a.* FROM akce a
+          WHERE a.cas <= ${now} AND (a.typ <> ${AKCE.Pohyb} OR a.typ_jednotky = ${POHYB_PODPORA})
+            AND (a.typ NOT IN (${AKCE.VyzkumJednotky}, ${AKCE.Vycvik}) OR NOT EXISTS (
+              SELECT 1 FROM akce pred
+              WHERE pred.mesto = a.mesto AND pred.typ IN (${AKCE.VyzkumJednotky}, ${AKCE.Vycvik})
+                AND (pred.cas < a.cas OR (pred.cas = a.cas AND pred.id < a.id))
+            ))
+          ORDER BY a.cas, a.id
           LIMIT 1
           FOR UPDATE SKIP LOCKED`;
         if (a) await proved(tx, a);

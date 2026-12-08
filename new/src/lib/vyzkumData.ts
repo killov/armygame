@@ -1,49 +1,50 @@
-import { HODNOTY } from './game/data';
+import { HODNOTY, type BudovaId, type Pozadavky, type VyzkumId } from './game/data';
+import { nazevBudovy } from './game/lang';
+import { BUDOVA_IDS, VYZKUM_IDS, stavbaUrychleni, type UrovneBudov, type UrovneVyzkumu } from './game/vzorce';
 
-export interface VyzkumConfig {
-  nazev: string;
-  emoji: string;
-  popis: string;
-  cenaNasobek: number;
-  casNasobek: number;
-  cenaZaklad: number;
-  casZaklad: number;
-  maximum: number;
-  pozadavkyBudova: Record<number, number>; // { budovaId: minLevel }
-  pozadavkyVyzkum: Record<number, number>; // { vyzkumId: minLevel }
-}
-
-// Názvy zůstávají lokálně: lang/cz.php má pro výzkumy jen zástupné "Vyzkum1".."Vyzkum5" a popis se váže k těmhle.
-const UI: Record<number, Pick<VyzkumConfig, 'nazev' | 'emoji' | 'popis'>> = {
-  1: { nazev: 'Taktika', emoji: '📋', popis: 'Zlepšuje bojovou efektivitu pěchoty' },
-  2: { nazev: 'Logistika', emoji: '🚚', popis: 'Urychluje pohyb jednotek' },
-  3: { nazev: 'Průzkum', emoji: '🔭', popis: 'Zlepšuje schopnosti špionáže' },
-  4: { nazev: 'Obrana', emoji: '🛡️', popis: 'Zvyšuje obranu města' },
-  5: { nazev: 'Výzbroj', emoji: '⚔️', popis: 'Zvyšuje útok jednotek' },
+// PHP má pro výzkumy zástupné názvy Vyzkum1 až Vyzkum5.
+const NAZVY: Record<VyzkumId, string> = {
+  1: 'Taktika',
+  2: 'Logistika',
+  3: 'Průzkum',
+  4: 'Obrana',
+  5: 'Výzbroj',
 };
 
-export const VYZKUMY: Record<number, VyzkumConfig> = Object.fromEntries(
-  Object.entries(HODNOTY.vyzkum).map(([id, v]) => [
-    id,
-    {
-      ...UI[Number(id)],
-      cenaNasobek: v.nasobek,
-      casNasobek: v.cas_nasobek,
-      cenaZaklad: v.cena,
-      casZaklad: v.cas,
-      maximum: v.maximum,
-      pozadavkyBudova: v.pozadavky_budova,
-      pozadavkyVyzkum: v.pozadavky,
-    },
-  ]),
-);
-
-export function vyzkumCena(id: number, currentLevel: number): number {
-  const v = VYZKUMY[id];
-  return Math.floor(v.cenaZaklad * Math.pow(v.cenaNasobek, currentLevel));
+export function nazevVyzkumu(id: VyzkumId): string {
+  return NAZVY[id];
 }
 
-export function vyzkumCas(id: number, currentLevel: number): number {
-  const v = VYZKUMY[id];
-  return Math.floor(v.casZaklad * Math.pow(v.casNasobek, currentLevel));
+export function jeVyzkumId(id: number | null): id is VyzkumId {
+  return VYZKUM_IDS.some(vyzkum => vyzkum === id);
+}
+
+export function vyzkumCena(id: VyzkumId, currentLevel: number): number {
+  const v = HODNOTY.vyzkum[id];
+  return Math.round(v.cena * v.nasobek ** currentLevel);
+}
+
+export function vyzkumCas(id: VyzkumId, currentLevel: number, urovenLaboratore: number): number {
+  const v = HODNOTY.vyzkum[id];
+  return Math.round(v.cas * v.cas_nasobek ** currentLevel * stavbaUrychleni(urovenLaboratore, HODNOTY.budovy[7].maximum));
+}
+
+export function chybiciPozadavky(
+  budovy: UrovneBudov, vyzkumy: UrovneVyzkumu, hlavniBudova: BudovaId, pozadavkyBudov: Pozadavky, pozadavkyVyzkumu: Pozadavky,
+): string[] {
+  return [
+    ...BUDOVA_IDS.flatMap(id => {
+      const uroven = Math.max(pozadavkyBudov[id] ?? 0, id === hlavniBudova ? 1 : 0);
+      return budovy[`b${id}`] < uroven ? [`${nazevBudovy(id)}, úroveň ${uroven}`] : [];
+    }),
+    ...VYZKUM_IDS.flatMap(id => {
+      const uroven = pozadavkyVyzkumu[id] ?? 0;
+      return vyzkumy[`v${id}`] < uroven ? [`${nazevVyzkumu(id)}, úroveň ${uroven}`] : [];
+    }),
+  ];
+}
+
+export function vyzkumPozadavky(id: VyzkumId, budovy: UrovneBudov, vyzkumy: UrovneVyzkumu): string[] {
+  const v = HODNOTY.vyzkum[id];
+  return chybiciPozadavky(budovy, vyzkumy, 7, v.pozadavky_budova, v.pozadavky);
 }

@@ -31,6 +31,8 @@ model akce {
   j6           Int
   j7           Int
   j8           Int
+
+  @@index([mesto, typ, cas])
 }
 
 model cesta {

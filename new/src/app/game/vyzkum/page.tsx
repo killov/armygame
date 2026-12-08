@@ -1,125 +1,14 @@
-import 'reflect-metadata';
-import { getSession } from '@/lib/session';
-import { redirect } from 'next/navigation';
-import styles from './page.module.scss';
-import { DatabaseService } from '@/db/DatabaseService';
-import { MestoRepository } from '@/repositories/MestoRepository';
-import { AkceRepository } from '@/repositories/AkceRepository';
-import { UserRepository } from '@/repositories/UserRepository';
-import { dohonStavRequestu } from '@/services/engine/request';
-import { VYZKUMY, vyzkumCena, vyzkumCas } from '@/lib/vyzkumData';
-import { startResearchAction } from '@/app/actions/research';
 import { getAktualniMesto } from '@/lib/game/aktualniMesto';
+import { dohonStavRequestu } from '@/services/engine/request';
+import { PrehledVyzkumu } from '../_components/PrehledVyzkumu';
 
 export default async function VyzkumPage() {
-  const session = await getSession();
-  if (!session) redirect('/');
-
-  const db = new DatabaseService();
-  const mestoRepo = new MestoRepository(db);
-  const akceRepo = new AkceRepository(db);
-  const userRepo = new UserRepository(db);
-
-  const { mesto } = await getAktualniMesto();
-
-  // Zpracuj dokončené výzkumy
   await dohonStavRequestu();
-
-  // Načti aktuálního uživatele (po zpracování akcí)
-  const user = await userRepo.getById(session.userId);
-  if (!user) redirect('/');
-
-  // Načti frontu akcí
-  const pending = await akceRepo.getPendingByMesto(mesto.id);
-  const activeResearch = pending.find((a) => a.typ === 2) ?? null;
-
+  const { mesto } = await getAktualniMesto();
   return (
-    <div className={styles.page}>
-      <h1 className={styles.title}>⚗️ Výzkum</h1>
-      <div className={styles.wallet}>
-        💰 Peníze: <strong>{user.penize.toLocaleString('cs-CZ')}</strong>
-      </div>
-
-      {activeResearch && (
-        <div className={styles.activeResearch}>
-          🔬 Probíhá: {VYZKUMY[activeResearch.budova!]?.nazev} →&nbsp;
-          dokončení {new Date(activeResearch.dokonceni * 1000).toLocaleString('cs-CZ')}
-        </div>
-      )}
-
-      <div className={styles.grid}>
-        {Object.entries(VYZKUMY).map(([idStr, v]) => {
-          const id = Number(idStr);
-          const level = (user[`v${id}` as keyof typeof user] as number) ?? 0;
-          const isMax = level >= v.maximum;
-          const cena = !isMax ? vyzkumCena(id, level) : 0;
-          const cas = !isMax ? vyzkumCas(id, level) : 0;
-          const canAfford = user.penize >= cena;
-          const hasBuilding = Object.entries(v.pozadavkyBudova).every(([budovaIdStr, minLevel]) => {
-            const budovaId = Number(budovaIdStr);
-            const budovaLevel = (mesto[`b${budovaId}` as keyof typeof mesto] as number) ?? 0;
-            return budovaLevel >= minLevel;
-          });
-          const hasResearch = Object.entries(v.pozadavkyVyzkum).every(([reqId, reqLvl]) =>
-            ((user[`v${reqId}` as keyof typeof user] as number) ?? 0) >= reqLvl
-          );
-          const canResearch = canAfford && hasBuilding && hasResearch && !isMax && !activeResearch;
-
-          return (
-            <div key={id} className={styles.card}>
-              <div className={styles.cardHeader}>
-                <span className={styles.cardEmoji}>{v.emoji}</span>
-                <div>
-                  <div className={styles.cardName}>{v.nazev}</div>
-                  <div className={styles.cardLevel}>Level {level} / {v.maximum}</div>
-                </div>
-              </div>
-              <div className={styles.progress}>
-                <div
-                  className={styles.progressBar}
-                  style={{ width: `${(level / v.maximum) * 100}%` }}
-                />
-              </div>
-              <p className={styles.cardDesc}>{v.popis}</p>
-              {!isMax && (
-                <div className={styles.cardCost}>
-                  💰 Cena:{' '}
-                  <strong className={canAfford ? styles.ok : styles.notOk}>
-                    {cena} peněz
-                  </strong>
-                  &nbsp;⏱ Čas: {Math.floor(cas / 60)}m {cas % 60}s
-                </div>
-              )}
-              {!hasBuilding && (
-                <p className={styles.req}>
-                  ⚠ Vyžaduje Hlavní budovu level{' '}
-                  {Object.entries(v.pozadavkyBudova)
-                    .map(([bid, lvl]) => `b${bid} lvl ${lvl}`)
-                    .join(', ')}
-                </p>
-              )}
-              {!hasResearch && (
-                <p className={styles.req}>⚠ Vyžaduje předchozí výzkumy</p>
-              )}
-              {!isMax ? (
-                <form
-                  action={async (fd) => {
-                    'use server';
-                    await startResearchAction(Number(fd.get('mestoId')), id);
-                  }}
-                >
-                  <input type="hidden" name="mestoId" value={mesto?.id ?? 0} />
-                  <button type="submit" className={styles.btn} disabled={!canResearch}>
-                    {activeResearch ? '⏳ Probíhá výzkum...' : 'Zkoumat →'}
-                  </button>
-                </form>
-              ) : (
-                <div className={styles.maxBadge}>✓ Maximální úroveň</div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    <>
+      <h1>Výzkum</h1>
+      <PrehledVyzkumu mesto={mesto} />
+    </>
   );
 }

@@ -10,6 +10,7 @@ import { MapaRepository } from '../../repositories/MapaRepository';
 import { MestoRepository } from '../../repositories/MestoRepository';
 import { CityFoundingService } from '../CityFoundingService';
 import { CityService } from '../CityService';
+import { zaradJednotku } from '../armada';
 import { dohonStav, zpracujUlohy } from '.';
 import { zpracujAkce } from './akce';
 import { pripravTestDb, radek, vycistiTestDb } from './testDb';
@@ -136,6 +137,28 @@ describe('zadání stavby', () => {
     await cityService.getResources(MESTO);
     expect(await mestoPo()).toEqual(pred);
     expect(await prisma.akce.count()).toBe(0);
+  });
+});
+
+describe('zadání jednotek', () => {
+  it('účtuje výzkum a výcvik a při souběhu rezervuje populaci jen jednou', async () => {
+    await prisma.mesto.update({ where: { id: MESTO }, data: { b10: 1, j1: 1, v3: 1 } });
+    await expect(zaradJednotku(prisma, HRAC, MESTO, 1, 1, true)).resolves.toMatchObject({ success: false });
+    await expect(zaradJednotku(prisma, HRAC, MESTO, 2, 1, false)).resolves.toMatchObject({ success: false });
+    await expect(zaradJednotku(prisma, HRAC, MESTO, 2, 1, true)).resolves.toEqual({ success: true });
+
+    const pokusy = await Promise.all([
+      zaradJednotku(prisma, HRAC, MESTO, 3, 2, false),
+      zaradJednotku(prisma, HRAC, MESTO, 3, 2, false),
+    ]);
+    expect(pokusy.filter(pokus => pokus.success)).toHaveLength(1);
+    const [vyzkum, vycvik] = await prisma.akce.findMany({ orderBy: { cas: 'asc' } });
+    expect(vyzkum).toMatchObject({ typ: 4, obchodniku: 2, budova: 1 });
+    expect(vycvik).toMatchObject({
+      typ: 5, obchodniku: 3, budova: 1, surovina1: 2, delka: 10,
+      cas: vyzkum.dokonceni + 10, dokonceni: vyzkum.dokonceni + 20,
+    });
+    expect(await mestoPo()).toMatchObject({ surovina2: 700, surovina4: 700, j3: 0 });
   });
 });
 
@@ -294,6 +317,24 @@ describe('zpracujAkce', () => {
 
       expect(pocty[0] + pocty[1]).toBe(1);
       expect((await hracPo()).v4).toBe(1);
+    });
+
+    it('souběžný worker nepředběhne rozpracovanou dávku ani v druhé budově', async () => {
+      const prvni = await zalozAkci({
+        typ: 5, budova: 1, obchodniku: 3, surovina1: 2, delka: 10, cas: NOW - 20, dokonceni: NOW - 10,
+      });
+      await zalozAkci({ typ: 4, budova: 2, obchodniku: 5, cas: NOW - 5 });
+
+      await prisma.$transaction(async tx => {
+        // Engine maže akci před dokončením. Druhý worker ji pořád musí vidět jako předchůdce.
+        await tx.akce.delete({ where: { id: prvni.id } });
+        expect(await zpracujAkce(druhy, NOW)).toBe(0);
+        await tx.akce.create({ data: prvni });
+      });
+
+      expect(await zpracujAkce(druhy, NOW)).toBe(3);
+      expect(await mestoPo()).toMatchObject({ j3: 2, v5: 1, surovina4_produkce: produkce(4, 0) - 2 });
+      expect(await prisma.akce.count()).toBe(0);
     });
 
     it('frontu nad sdílenými městy si rozeberou a každou akci provedou právě jednou', async () => {

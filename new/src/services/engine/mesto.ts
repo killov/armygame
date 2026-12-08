@@ -1,16 +1,13 @@
 // Operace nad městem sdílené akcemi a hladomorem — port Mesto::suroviny_refresh a suroviny_pricti.
 import { Prisma, type mesto } from '@prisma/client';
-import { HODNOTY } from '../../lib/game/data';
 import { cityModelTier, citySpriteTier, tileBlock } from '../../lib/game/mapBlocks';
-import { PECHOTA_IDS, produkce, sklad, spotreba, surovina, type Suroviny } from '../../lib/game/vzorce';
+import { produkce, sklad, spotreba, spotrebaPechoty, surovina, type Suroviny } from '../../lib/game/vzorce';
 import { bumpMapBlocks } from '../../repositories/mapBlockVersions';
 import type { Tx } from './transakce';
 
 export type { Suroviny } from '../../lib/game/vzorce';
 
-type PechotaSoucet = Record<`j${(typeof PECHOTA_IDS)[number]}`, number | null>;
-
-const SUM_PECHOTA = { j1: true, j2: true, j3: true, j4: true } as const;
+export const SUM_PECHOTA = { j1: true, j2: true, j3: true, j4: true } as const;
 
 /**
  * Načte a zamkne města (FOR UPDATE čte poslední commitnutý stav, ne snapshot transakce).
@@ -25,10 +22,6 @@ export async function zamkniMesta(tx: Tx, ids: readonly number[]): Promise<Map<n
 export async function zamkniMesto(tx: Tx, id: number | null): Promise<mesto | undefined> {
   if (id === null) return undefined;
   return (await zamkniMesta(tx, [id])).get(id);
-}
-
-function spotrebaPechoty(j: PechotaSoucet): number {
-  return PECHOTA_IDS.reduce((sum, i) => sum + (j[`j${i}`] ?? 0) * HODNOTY.jednotky[i].spotreba, 0);
 }
 
 export async function spotrebaJednotek(tx: Tx, m: mesto): Promise<number> {

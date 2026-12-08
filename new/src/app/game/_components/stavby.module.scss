@@ -18,6 +18,12 @@
   margin-block: 4px;
 }
 
+.quantity {
+  width: 5em;
+  max-width: 100%;
+  margin-inline-end: 0.5em;
+}
+
 .cost {
   display: flex;
   flex-wrap: wrap;
