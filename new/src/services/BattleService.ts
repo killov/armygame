@@ -22,10 +22,10 @@ export class BattleService {
     private db: DatabaseService,
   ) {}
 
-  /** Zpracuje pohyb/útok který dorazil (typ=6) */
+  /** Podpory a návraty zpracovává engine, bitevní služba vybírá pouze útoky. */
   async processArrival(akceId: number): Promise<void> {
     const akceRecord = await this.db.client.akce.findUnique({ where: { id: akceId } });
-    if (!akceRecord || akceRecord.typ !== 6) return;
+    if (!akceRecord || akceRecord.typ !== 6 || akceRecord.typ_jednotky !== 0) return;
 
     const attackerMesto = await this.mestoRepo.getById(akceRecord.mesto!);
     const defenderMesto = await this.mestoRepo.getById(akceRecord.cil);
@@ -212,7 +212,7 @@ export class BattleService {
   async processArrivals(mestoId: number): Promise<void> {
     const now = Math.floor(Date.now() / 1000);
     const arrivals = await this.db.client.akce.findMany({
-      where: { cil: mestoId, typ: 6, dokonceni: { lte: now } },
+      where: { cil: mestoId, typ: 6, typ_jednotky: 0, dokonceni: { lte: now } },
     });
     for (const a of arrivals) await this.processArrival(a.id);
   }

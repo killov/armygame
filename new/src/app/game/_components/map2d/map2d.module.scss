@@ -200,4 +200,21 @@
   input {
     width: 70px;
   }
+
+  fieldset {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  p {
+    margin: 0;
+  }
+}
+
+.route {
+  width: 100%;
+  max-width: 330px;
+  border: 1px solid #aeb8a1;
+  background: #e3ead7;
 }

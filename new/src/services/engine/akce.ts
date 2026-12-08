@@ -174,10 +174,21 @@ async function dorucPodporu(tx: Tx, a: SplatnaAkce): Promise<void> {
   await tx.pohyb.deleteMany({ where: { akce: a.id } });
   if (a.mesto === null) return;
   const mesta = await zamkniMesta(tx, [...new Set([a.mesto, a.cil])]);
-  if (!mesta.has(a.cil)) return;
+  const cil = mesta.get(a.cil);
+  if (!cil) return;
 
   const jednotky = { j1: a.j1, j2: a.j2, j3: a.j3, j4: a.j4, j5: a.j5, j6: a.j6, j7: a.j7, j8: a.j8 };
   const naklad = { surovina1: a.surovina1 ?? 0, surovina2: a.surovina2 ?? 0, surovina3: a.surovina3 ?? 0, surovina4: a.surovina4 ?? 0 };
+  if (a.mesto === a.cil && a.odkud !== null && a.odkud !== a.mesto) {
+    const posadka = {
+      j1: cil.j1 + a.j1, j2: cil.j2 + a.j2, j3: cil.j3 + a.j3, j4: cil.j4 + a.j4,
+      j5: cil.j5 + a.j5, j6: cil.j6 + a.j6, j7: cil.j7 + a.j7, j8: cil.j8 + a.j8,
+    };
+    await tx.mesto.update({ where: { id: cil.id }, data: posadka });
+    await surovinyRefresh(tx, { ...cil, ...posadka }, a.cas);
+    await surovinyPricti(tx, cil.id, [naklad.surovina1, naklad.surovina2, naklad.surovina3, naklad.surovina4]);
+    return;
+  }
   const [podpora] = await tx.$queryRaw<{ id: number }[]>`
     SELECT id FROM podpory WHERE mesto = ${a.mesto} AND kde = ${a.cil} LIMIT 1 FOR UPDATE`;
   if (podpora) {

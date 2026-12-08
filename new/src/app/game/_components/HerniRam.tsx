@@ -68,7 +68,7 @@ export function HerniRam({ data, children }: { data: RamData; children: React.Re
                     <Okno id="obsah">{children}</Okno>
                     <div id="rip" className={styles.rip} onClick={() => setMapaNa(pathname)} />
                 </div>
-                <LevyPanel jednotky={data.jednotky} vlastniJednotky={data.vlastniJednotky} otevreny={levo} />
+                <LevyPanel jednotky={data.jednotky} otevreny={levo} />
                 <div className={styles.levoTlacitko}>
                     <Tlacitko aria-expanded={levo} onClick={() => setLevoNa(levo ? null : pathname)}>
                         {LANG[147]}

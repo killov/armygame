@@ -11,6 +11,7 @@ model akce {
   id           Int  @id @default(autoincrement())
   user         Int?
   mesto        Int?
+  odkud        Int?
   cil          Int
   budova       Int?
   delka        Int?
@@ -41,12 +42,13 @@ model cesta {
   start_y  Int
   target_x Int
   target_y Int
-  cesta    String @db.Text
+  cesta    String @db.MediumText
 
   @@index([start_x], map: "start_x")
   @@index([start_y], map: "start_y")
   @@index([target_x], map: "target_x")
   @@index([target_y], map: "target_y")
+  @@unique([start_x, start_y, target_x, target_y], map: "cesta_smer")
 }
 
 model chat {

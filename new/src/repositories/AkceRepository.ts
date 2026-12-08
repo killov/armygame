@@ -1,6 +1,6 @@
 import { component } from "ironbean";
 import { DatabaseService } from "../db/DatabaseService";
-import { akce } from "@prisma/client";
+import type { akce, Prisma } from "@prisma/client";
 
 @component
 export class AkceRepository {
@@ -13,7 +13,7 @@ export class AkceRepository {
     });
   }
 
-  async create(data: Omit<akce, 'id'>): Promise<akce> {
+  async create(data: Omit<Prisma.akceCreateInput, 'id'>): Promise<akce> {
     return this.db.client.akce.create({ data });
   }
 

@@ -8,6 +8,37 @@ import { chybiciPozadavky } from './vyzkumData';
 export type VycvikovaBudova = 10 | 11;
 export type PoctyJednotek = Record<`j${JednotkaId}`, number>;
 
+export function parametryVypravy(jednotky: PoctyJednotek) {
+  let nosnost = 0;
+  let pechota = 0;
+  let mista = 0;
+  let pechotniCas = 0;
+  let vozovyCas = 0;
+  for (const id of JEDNOTKA_IDS) {
+    const pocet = jednotky[`j${id}`];
+    if (pocet <= 0) continue;
+    const info = HODNOTY.jednotky[id];
+    nosnost += pocet * info.nosnost;
+    if (id <= 4) {
+      pechota += pocet;
+      pechotniCas = Math.max(pechotniCas, info.rychlost);
+    } else {
+      mista += pocet * info.nosnost_pechoty;
+      vozovyCas = Math.max(vozovyCas, info.rychlost);
+    }
+  }
+  return { nosnost, minutNaPole: mista >= pechota ? vozovyCas : pechotniCas };
+}
+
+export function casVypravy(vzdalenost: number, minutNaPole: number): number {
+  return vzdalenost * minutNaPole * 6;
+}
+
+export function poctyJednotek(pocty: readonly number[]): PoctyJednotek {
+  const [j1 = 0, j2 = 0, j3 = 0, j4 = 0, j5 = 0, j6 = 0, j7 = 0, j8 = 0] = pocty;
+  return { j1, j2, j3, j4, j5, j6, j7, j8 };
+}
+
 export function jeJednotkaId(id: number | null): id is JednotkaId {
   return JEDNOTKA_IDS.some(jednotka => jednotka === id);
 }

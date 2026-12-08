@@ -6,13 +6,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { HODNOTY } from '../../lib/game/data';
 import { spocitejMapuStatu } from '../../lib/game/mapaStatu';
 import { DELKA_OBCHODU, OBCHOD, TYP_OBCHODU } from '../../lib/game/obchod';
+import { AkceRepository } from '../../repositories/AkceRepository';
 import { banka, budovaCas, budovaCena, budovaObyvatele, produkce } from '../../lib/game/vzorce';
 import { MapaRepository } from '../../repositories/MapaRepository';
 import { MestoRepository } from '../../repositories/MestoRepository';
 import { CityFoundingService } from '../CityFoundingService';
+import { BattleService } from '../BattleService';
 import { CityService } from '../CityService';
 import { zaradJednotku } from '../armada';
 import { zaradObchod } from '../obchod';
+import { nactiTrasu, posliPodporu, stahniPodporu } from '../pohyb';
 import { dohonStav, zpracujUlohy } from '.';
 import { zpracujAkce } from './akce';
 import { stavSurovin } from './mesto';
@@ -333,6 +336,81 @@ describe('zpracujAkce', () => {
     await zpracujAkce(prisma, NOW);
 
     expect(await prisma.podpory.findMany()).toMatchObject([{ j1: 6, surovina1: 15 }]);
+  });
+
+  it('podpora cestou tam i zpět uchová jednotky a náklad a nejde stáhnout dvakrát', async () => {
+    const cil = await zalozMesto(200, { user: 2, x: 1, y: 1 });
+    const start = await prisma.mesto.update({ where: { id: MESTO }, data: { j3: 3 } });
+    const pocty = [0, 0, 2, 0, 0, 0, 0, 0];
+    expect(await posliPodporu(prisma, HRAC, MESTO, cil.id, pocty, [61, 0, 0, 0])).toMatchObject({
+      success: false,
+    });
+    expect(await prisma.akce.count()).toBe(0);
+
+    expect(await posliPodporu(prisma, HRAC, MESTO, cil.id, pocty, [30, 0, 0, 0])).toEqual({ success: true });
+    expect(await mestoPo()).toMatchObject({ j3: 1, surovina1: start.surovina1 - 30 });
+    const tam = await prisma.akce.findFirstOrThrow();
+    expect(tam).toMatchObject({ mesto: MESTO, odkud: MESTO, cil: cil.id, j3: 2, surovina1: 30 });
+    expect(await prisma.pohyb.findFirstOrThrow()).toMatchObject({ akce: tam.id, x: 1, y: 1, cas: tam.cas });
+
+    expect(await zpracujAkce(prisma, tam.dokonceni)).toBe(1);
+    const podpora = await prisma.podpory.findFirstOrThrow();
+    expect(podpora).toMatchObject({ mesto: MESTO, kde: cil.id, j3: 2, surovina1: 30 });
+    expect(await stahniPodporu(prisma, cil.user, MESTO, podpora.id)).toMatchObject({ success: false });
+    const vysledky = await Promise.all([
+      stahniPodporu(prisma, HRAC, MESTO, podpora.id),
+      stahniPodporu(prisma, HRAC, MESTO, podpora.id),
+    ]);
+    expect(vysledky.filter(result => result.success)).toHaveLength(1);
+    expect(await prisma.podpory.count()).toBe(0);
+
+    const zpet = await prisma.akce.findFirstOrThrow();
+    expect(zpet).toMatchObject({ mesto: MESTO, odkud: cil.id, cil: MESTO, j3: 2, surovina1: 30 });
+    const predNavratem = stavSurovin(await mestoPo(), zpet.dokonceni)[0];
+    expect(await zpracujAkce(prisma, zpet.dokonceni)).toBe(1);
+    expect(await mestoPo()).toMatchObject({ j3: 3, surovina1: predNavratem + 30 });
+    expect(await prisma.podpory.count()).toBe(0);
+    expect(await prisma.pohyb.count()).toBe(0);
+  });
+
+  it('současné náhledy sdílí jeden záznam cache pro každý směr', async () => {
+    const start = { x: 0, y: 0 };
+    const cil = { x: 2, y: 1 };
+    const [prvni, druhy] = await Promise.all([
+      nactiTrasu(prisma, start, cil), nactiTrasu(prisma, start, cil),
+    ]);
+    expect(prvni).toEqual(druhy);
+    expect(await prisma.cesta.count()).toBe(1);
+    await nactiTrasu(prisma, cil, start);
+    expect(await prisma.cesta.count()).toBe(2);
+  });
+
+  it('podpora po ztrátě nosičů nechá přebytečný náklad v hostitelském městě', async () => {
+    const host = await zalozMesto(200, { user: 2, x: 1 });
+    const podpora = await prisma.podpory.create({ data: radek<podpory>('podpory', {
+      mesto: MESTO, kde: host.id, j3: 1, surovina1: 20, surovina2: 20, surovina3: 5,
+    }) });
+
+    expect(await stahniPodporu(prisma, HRAC, MESTO, podpora.id)).toEqual({ success: true });
+
+    expect(await prisma.akce.findFirstOrThrow()).toMatchObject({ j3: 1, surovina1: 20, surovina2: 10, surovina3: 0 });
+    expect(await mestoPo(host.id)).toMatchObject({
+      surovina1: host.surovina1, surovina2: host.surovina2 + 10, surovina3: host.surovina3 + 5,
+    });
+  });
+
+  it('bitevní služba nechá splatnou podporu hernímu enginu', async () => {
+    const cil = await zalozMesto(200, { user: 2 });
+    const podpora = await zalozAkci({ typ: 6, typ_jednotky: 1, cil: cil.id, j1: 1, cas: NOW, dokonceni: NOW });
+    const db = { client: prisma };
+    const bitvy = new BattleService(new MestoRepository(db), new AkceRepository(db), db);
+
+    await bitvy.processArrivals(cil.id);
+    await bitvy.processArrival(podpora.id);
+
+    expect(await prisma.akce.count({ where: { id: podpora.id } })).toBe(1);
+    expect(await zpracujAkce(prisma, NOW)).toBe(1);
+    expect(await prisma.podpory.findFirstOrThrow()).toMatchObject({ mesto: MESTO, kde: cil.id, j1: 1 });
   });
 
   it('akce v budoucnu nechá být a splatné provede podle času', async () => {
