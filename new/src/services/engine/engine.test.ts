@@ -181,6 +181,8 @@ describe('zpracujAkce', () => {
     expect(m.suroviny_time).toBe(NOW - 10);
     expect(await prisma.akce.count()).toBe(0);
     expect(await prisma.tasks.findMany({ select: { typ: true } })).toEqual([{ typ: ULOHA.Statistika }]);
+    expect(await prisma.realtime_event.findMany({ select: { userId: true, kind: true, data: true } }))
+      .toEqual([{ userId: HRAC, kind: 'akce_done', data: { text: 'Stavba dokončena.' } }]);
   });
 
   it('1: banka zvedne kapacitu hráče a peníze nad ni propadnou', async () => {
@@ -303,11 +305,14 @@ describe('zpracujAkce', () => {
 
     expect((await mestoPo()).j2).toBe(2);
     expect(await prisma.akce.findMany()).toMatchObject([{ id, surovina1: 1, cas: NOW + 5 }]);
+    expect(await prisma.realtime_event.count()).toBe(0);
 
     await zpracujAkce(prisma, NOW + 5);
 
     expect((await mestoPo()).j2).toBe(3);
     expect(await prisma.akce.count()).toBe(0);
+    expect(await prisma.realtime_event.findMany({ select: { userId: true, kind: true, data: true } }))
+      .toEqual([{ userId: HRAC, kind: 'akce_done', data: { text: 'Výcvik dokončen.' } }]);
   });
 
   it('6: podpora dorazí do cíle i s nákladem; pozdější útok zatím zůstane na cestě', async () => {

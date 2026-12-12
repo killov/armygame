@@ -5,10 +5,13 @@ import { jednotkyMesta } from '@/services/MestoRamService';
 import { getAktualniMesto } from '@/lib/game/aktualniMesto';
 import { penize, refreshCas } from '@/lib/game/suroviny';
 import { dohonStavRequestu } from '@/services/engine/request';
+import { realtimeCursor } from '@/repositories/realtimeEvents';
 import { HerniRam } from './_components/HerniRam';
 
 // Rám jen čte: suroviny se počítají na klientu z výchozího bodu, přepočet se zápisem do DB je ARM-5.
 export default async function GameLayout({ children }: { children: React.ReactNode }) {
+    const db = new DatabaseService();
+    const cursor = await realtimeCursor(db.client);
     // Engine nejdřív dožene akce, ať rám ukazuje aktuální suroviny/jednotky.
     await dohonStavRequestu();
     const { user, mesto, mesta } = await getAktualniMesto();
@@ -16,7 +19,7 @@ export default async function GameLayout({ children }: { children: React.ReactNo
     // eslint-disable-next-line react-hooks/purity
     const serverNow = Date.now();
     const ted = Math.floor(serverNow / 1000);
-    const mestoRepo = new MestoRepository(new DatabaseService());
+    const mestoRepo = new MestoRepository(db);
     const [podpory, nejblizsiAkce] = await Promise.all([
         mestoRepo.soucetPodpor(mesto.id),
         mestoRepo.nejblizsiAkceCas(mesto.id, ted),
@@ -24,6 +27,8 @@ export default async function GameLayout({ children }: { children: React.ReactNo
 
     return (
         <HerniRam
+            userId={user.id}
+            after={cursor.toString()}
             data={{
                 serverNow,
                 refresh: refreshCas(nejblizsiAkce, ted),

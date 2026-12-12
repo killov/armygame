@@ -20,7 +20,7 @@ const JEDNOTKY: Readonly<Record<string, BattleUnit>> = Object.fromEntries(JEDNOT
 const pocty = (oddil: PoctyJednotek) => poctyJednotek(JEDNOTKA_IDS.map(id => oddil[`j${id}`]));
 const bezJednotek = (oddil: PoctyJednotek) => JEDNOTKA_IDS.every(id => oddil[`j${id}`] === 0);
 
-export async function dorucUtok(tx: Tx, a: akce, cas: number): Promise<void> {
+export async function dorucUtok(tx: Tx, a: akce, cas: number): Promise<number[]> {
   const mesta = a.mesto === null ? new Map<number, mesto>() : await zamkniMesta(tx, [a.mesto, a.cil]);
   const home = a.mesto === null ? undefined : mesta.get(a.mesto);
   const cil = mesta.get(a.cil);
@@ -28,13 +28,13 @@ export async function dorucUtok(tx: Tx, a: akce, cas: number): Promise<void> {
     where: { akce: a.id }, orderBy: [{ cas: 'desc' }, { id: 'desc' }], select: { x: true, y: true },
   }) : null;
   await tx.pohyb.deleteMany({ where: { akce: a.id } });
-  if (!home || home.user !== a.user) return;
+  if (!home || home.user !== a.user) return [];
 
   const utocnici = pocty(a);
   if (!cil || cil.user === home.user) {
     await vratUtocniky(tx, home, a.cil, cil ?? posledniKrok ?? home, utocnici, BEZ_NAKLADU, cas);
     await surovinyRefresh(tx, home, cas);
-    return;
+    return [home.user];
   }
 
   const podpory = await tx.$queryRaw<podpory[]>`
@@ -66,6 +66,7 @@ export async function dorucUtok(tx: Tx, a: akce, cas: number): Promise<void> {
     vitez: result.winner, stesti: result.luck, kola: result.log.length,
     ztraty_utocnika: ztratyUtocnika, ztraty_obrance: ztratyObrance, korist: [...korist],
   } });
+  return [home.user, cil.user];
 }
 
 async function vratUtocniky(

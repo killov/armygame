@@ -6,10 +6,12 @@ import { HerniHodiny } from '@/app/_components/ui/HerniHodiny';
 import { Okno } from '@/app/_components/ui/Okno';
 import { Tlacitko } from '@/app/_components/ui/Tlacitko';
 import { LANG } from '@/lib/game/lang';
+import { ChatDock } from './ChatDock';
 import { HlaskaProvider } from './Hlaska';
 import { HorniLista } from './HorniLista';
 import { LevyPanel } from './LevyPanel';
 import { MapaPozadi } from './MapaPozadi';
+import { RealtimeProvider } from './Realtime';
 import styles from './ram.module.scss';
 
 type Ctverice = [number, number, number, number];
@@ -42,7 +44,12 @@ export interface RamData {
  * Rám inc/game.php: mapa, lišta, levý panel a okno stránky. Je v layoutu, takže při navigaci zůstává
  * namountovaný i s mapou a tikajícími surovinami; mění se jen obsah okna.
  */
-export function HerniRam({ data, children }: { data: RamData; children: React.ReactNode }) {
+export function HerniRam({ data, userId, after, children }: {
+    data: RamData;
+    userId: number;
+    after: string;
+    children: React.ReactNode;
+}) {
     const router = useRouter();
     const pathname = usePathname();
     // Mapa (skryté okno) a otevřený levý panel patří stránce, na které se zapnuly — navigace je vypne
@@ -62,18 +69,21 @@ export function HerniRam({ data, children }: { data: RamData; children: React.Re
     return (
         <HerniHodiny serverNow={data.serverNow}>
             <HlaskaProvider>
-                <MapaPozadi home={home} ownState={data.stat} units={data.vlastniJednotky} interactive={mapa} />
-                <HorniLista data={data} onMapa={() => setMapaNa(pathname)} onOkno={() => setMapaNa(null)} />
-                <div id="celek" className={`${styles.celek} ${mapa ? styles.celekSkryty : ''}`}>
-                    <Okno id="obsah">{children}</Okno>
-                    <div id="rip" className={styles.rip} onClick={() => setMapaNa(pathname)} />
-                </div>
-                <LevyPanel jednotky={data.jednotky} otevreny={levo} />
-                <div className={styles.levoTlacitko}>
-                    <Tlacitko aria-expanded={levo} onClick={() => setLevoNa(levo ? null : pathname)}>
-                        {LANG[147]}
-                    </Tlacitko>
-                </div>
+                <RealtimeProvider key={userId} userId={userId} after={after}>
+                    <MapaPozadi home={home} ownState={data.stat} units={data.vlastniJednotky} interactive={mapa} />
+                    <HorniLista data={data} onMapa={() => setMapaNa(pathname)} onOkno={() => setMapaNa(null)} />
+                    <div id="celek" className={`${styles.celek} ${mapa ? styles.celekSkryty : ''}`}>
+                        <Okno id="obsah">{children}</Okno>
+                        <div id="rip" className={styles.rip} onClick={() => setMapaNa(pathname)} />
+                    </div>
+                    <LevyPanel jednotky={data.jednotky} otevreny={levo} />
+                    <div className={styles.levoTlacitko}>
+                        <Tlacitko aria-expanded={levo} onClick={() => setLevoNa(levo ? null : pathname)}>
+                            {LANG[147]}
+                        </Tlacitko>
+                    </div>
+                    <ChatDock userId={userId} />
+                </RealtimeProvider>
             </HlaskaProvider>
         </HerniHodiny>
     );

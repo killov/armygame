@@ -75,6 +75,24 @@ model chat {
   u2   Int
   time Int
   text String @db.VarChar(1000)
+
+  @@index([u1, u2, id])
+}
+
+model realtime_cursor {
+  id Int @id
+  seq BigInt
+}
+
+model realtime_event {
+  id        BigInt   @id
+  userId    Int
+  kind      String   @db.VarChar(16)
+  data      Json
+  createdAt DateTime @default(now())
+
+  @@index([userId, id])
+  @@index([createdAt])
 }
 
 model mapa {

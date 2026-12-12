@@ -3,6 +3,7 @@ import { Prisma, type akce, type PrismaClient } from '@prisma/client';
 import { TYP_POHYBU } from '../../lib/armyData';
 import { OBCHOD, TYP_OBCHODU } from '../../lib/game/obchod';
 import { banka, BUDOVA_IDS, JEDNOTKA_IDS, penize, VYZKUM_IDS } from '../../lib/game/vzorce';
+import { publishRealtime } from '../../repositories/realtimeEvents';
 import { dorucUtok } from './bitva';
 import { surovinyPricti, surovinyRefresh, zamkniMesta, zamkniMesto } from './mesto';
 import { vTransakci, type Tx } from './transakce';
@@ -11,6 +12,14 @@ import { naplanujUlohu, ULOHA } from './ulohy';
 
 /** akce.typ */
 const AKCE = { Stavba: 1, VyzkumHrace: 2, Obchod: TYP_OBCHODU, VyzkumJednotky: 4, Vycvik: 5, Pohyb: 6 } as const;
+const DOKONCENI: Record<number, string> = {
+  [AKCE.Stavba]: 'Stavba dokončena.',
+  [AKCE.VyzkumHrace]: 'Výzkum dokončen.',
+  [AKCE.Obchod]: 'Obchod dokončen.',
+  [AKCE.VyzkumJednotky]: 'Výzkum jednotky dokončen.',
+  [AKCE.Vycvik]: 'Výcvik dokončen.',
+  [AKCE.Pohyb]: 'Pohyb jednotek dokončen.',
+};
 const TYPY_POHYBU = Prisma.join(Object.values(TYP_POHYBU));
 // Starší útoky měly v cas odchod, zatímco dokonceni vždy znamenalo příchod.
 const casAkce = Prisma.sql`CASE WHEN a.typ = ${AKCE.Pohyb} AND a.typ_jednotky = ${TYP_POHYBU.Utok}
@@ -88,8 +97,15 @@ async function zahodVadnouAkci(prisma: PrismaClient, err: VadnaAkceError): Promi
 }
 
 async function proved(tx: Tx, a: SplatnaAkce): Promise<void> {
+  if (a.typ === null) throw new VadnaAkceError(a, 'chybí typ akce');
   // Předloha akci maže před provedením — přepočet spotřeby už pohyb na cestě nesmí započítat.
   await tx.akce.delete({ where: { id: a.id } });
+  const hraci = await vykonej(tx, a);
+  const text = DOKONCENI[a.typ];
+  await publishRealtime(tx, [...new Set(hraci)].map((userId) => ({ userId, kind: 'akce_done', data: { text } })));
+}
+
+async function vykonej(tx: Tx, a: SplatnaAkce): Promise<number[]> {
   switch (a.typ) {
     case AKCE.Stavba:
       return dokonciStavbu(tx, a);
@@ -115,16 +131,17 @@ function platneId<T extends number>(ids: readonly T[], a: SplatnaAkce, id: numbe
   return platne;
 }
 
-async function dokonciStavbu(tx: Tx, a: SplatnaAkce): Promise<void> {
+async function dokonciStavbu(tx: Tx, a: SplatnaAkce): Promise<number[]> {
   const budova = platneId(BUDOVA_IDS, a, a.budova, 'budovy');
   const m = await zamkniMesto(tx, a.mesto);
-  if (!m) return;
+  if (!m) return [];
   const data: Prisma.mestoUpdateInput = {};
   data[`b${budova}`] = m[`b${budova}`] += 1;
   await tx.mesto.update({ where: { id: m.id }, data });
   await surovinyRefresh(tx, m, a.cas);
   await naplanujUlohu(tx, ULOHA.Statistika);
   if (budova === 8) await obnovBanku(tx, m.user);
+  return [m.user];
 }
 
 /** User::refresh — kapacita banky je součet bank všech měst hráče; peníze nad ni propadnou. */
@@ -139,44 +156,50 @@ async function obnovBanku(tx: Tx, userId: number): Promise<void> {
   });
 }
 
-async function dokonciVyzkumHrace(tx: Tx, a: SplatnaAkce): Promise<void> {
+async function dokonciVyzkumHrace(tx: Tx, a: SplatnaAkce): Promise<number[]> {
   const vyzkum = platneId(VYZKUM_IDS, a, a.budova, 'výzkumu');
-  if (a.user === null) return;
+  if (a.user === null) return [];
   const data: Prisma.usersUpdateManyMutationInput = {};
   data[`v${vyzkum}`] = { increment: 1 };
-  await tx.users.updateMany({ where: { id: a.user }, data });
+  const { count } = await tx.users.updateMany({ where: { id: a.user }, data });
+  return count ? [a.user] : [];
 }
 
-async function dorucObchod(tx: Tx, a: SplatnaAkce): Promise<void> {
-  if (a.mesto === null) return;
+async function dorucObchod(tx: Tx, a: SplatnaAkce): Promise<number[]> {
+  if (a.mesto === null) return [];
   if (a.budova !== OBCHOD.Prodej) {
     // Staré nákupy mají cil = 0 bez ohledu na id města.
     const cil = a.budova === OBCHOD.Preprava ? a.cil : a.mesto;
     await surovinyPricti(tx, cil, [a.surovina1 ?? 0, a.surovina2 ?? 0, a.surovina3 ?? 0, a.surovina4 ?? 0]);
-    return;
+    const mesto = await tx.mesto.findUnique({ where: { id: cil }, select: { user: true } });
+    return mesto ? [mesto.user, ...(a.user ? [a.user] : [])] : [];
   }
   const userId = a.user || (await tx.mesto.findUnique({ where: { id: a.mesto }, select: { user: true } }))?.user;
-  if (!userId) return;
+  if (!userId) return [];
   const ucet = await zamkniUcet(tx, userId);
-  if (!ucet) return;
+  if (!ucet) return [];
   await tx.users.update({
     where: { id: userId }, data: { penize: penize(ucet.penize + (a.surovina1 ?? 0), ucet.banka) },
   });
+  return [userId];
 }
 
-async function dokonciVyzkumJednotky(tx: Tx, a: SplatnaAkce): Promise<void> {
+async function dokonciVyzkumJednotky(tx: Tx, a: SplatnaAkce): Promise<number[]> {
   const jednotka = platneId(JEDNOTKA_IDS, a, a.obchodniku, 'jednotky');
-  if (a.mesto === null) return;
+  if (a.mesto === null) return [];
   const data: Prisma.mestoUpdateManyMutationInput = {};
   data[`v${jednotka}`] = 1;
-  await tx.mesto.updateMany({ where: { id: a.mesto }, data });
+  const { count } = await tx.mesto.updateMany({ where: { id: a.mesto }, data });
+  if (!count) return [];
+  const mesto = await tx.mesto.findUnique({ where: { id: a.mesto }, select: { user: true } });
+  return mesto ? [mesto.user] : [];
 }
 
 /** Výcvik jde po kusech: akce nese zbývající počet (surovina1) a po každém kusu se posune o délku. */
-async function vycvicKus(tx: Tx, a: SplatnaAkce): Promise<void> {
+async function vycvicKus(tx: Tx, a: SplatnaAkce): Promise<number[]> {
   const jednotka = platneId(JEDNOTKA_IDS, a, a.obchodniku, 'jednotky');
   const m = await zamkniMesto(tx, a.mesto);
-  if (!m) return;
+  if (!m) return [];
   const data: Prisma.mestoUpdateInput = {};
   data[`j${jednotka}`] = m[`j${jednotka}`] += 1;
   await tx.mesto.update({ where: { id: m.id }, data });
@@ -184,15 +207,19 @@ async function vycvicKus(tx: Tx, a: SplatnaAkce): Promise<void> {
 
   const zbyva = (a.surovina1 ?? 1) - 1;
   // Stejné id jako předloha — fronta výcviku v UI drží klíč přes celou dávku.
-  if (zbyva > 0) await tx.akce.create({ data: { ...a, surovina1: zbyva, cas: a.cas + (a.delka ?? 0) } });
+  if (zbyva > 0) {
+    await tx.akce.create({ data: { ...a, surovina1: zbyva, cas: a.cas + (a.delka ?? 0) } });
+    return [];
+  }
+  return [m.user];
 }
 
-async function dorucPodporu(tx: Tx, a: SplatnaAkce): Promise<void> {
+async function dorucPodporu(tx: Tx, a: SplatnaAkce): Promise<number[]> {
   await tx.pohyb.deleteMany({ where: { akce: a.id } });
-  if (a.mesto === null) return;
+  if (a.mesto === null) return [];
   const mesta = await zamkniMesta(tx, [...new Set([a.mesto, a.cil])]);
   const cil = mesta.get(a.cil);
-  if (!cil) return;
+  if (!cil) return [];
 
   const jednotky = { j1: a.j1, j2: a.j2, j3: a.j3, j4: a.j4, j5: a.j5, j6: a.j6, j7: a.j7, j8: a.j8 };
   const naklad = { surovina1: a.surovina1 ?? 0, surovina2: a.surovina2 ?? 0, surovina3: a.surovina3 ?? 0, surovina4: a.surovina4 ?? 0 };
@@ -204,7 +231,7 @@ async function dorucPodporu(tx: Tx, a: SplatnaAkce): Promise<void> {
     await tx.mesto.update({ where: { id: cil.id }, data: posadka });
     await surovinyRefresh(tx, { ...cil, ...posadka }, a.cas);
     await surovinyPricti(tx, cil.id, [naklad.surovina1, naklad.surovina2, naklad.surovina3, naklad.surovina4]);
-    return;
+    return [cil.user];
   }
   const [podpora] = await tx.$queryRaw<{ id: number }[]>`
     SELECT id FROM podpory WHERE mesto = ${a.mesto} AND kde = ${a.cil} LIMIT 1 FOR UPDATE`;
@@ -215,6 +242,7 @@ async function dorucPodporu(tx: Tx, a: SplatnaAkce): Promise<void> {
   }
 
   for (const m of mesta.values()) await surovinyRefresh(tx, m, a.cas);
+  return [...mesta.values()].map(({ user }) => user);
 }
 
 function inkrementy<K extends string>(hodnoty: Record<K, number>): Record<K, { increment: number }> {

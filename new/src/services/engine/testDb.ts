@@ -9,7 +9,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 /** Tabulky, na které engine sahá — mezi testy se vyprázdní. */
-const TABULKY = ['akce', 'mesto', 'users', 'podpory', 'pohyb', 'cesta', 'tasks', 'stat', 'mapa', 'mapa_bloky', 'bitevni_hlaseni'] as const;
+const TABULKY = ['akce', 'mesto', 'users', 'podpory', 'pohyb', 'cesta', 'tasks', 'stat', 'mapa', 'mapa_bloky', 'bitevni_hlaseni', 'realtime_event'] as const;
 
 /** Založí testovací DB, nasadí do ní migrace a vrátí její URL. */
 export async function pripravTestDb(): Promise<string> {

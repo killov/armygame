@@ -125,7 +125,7 @@ function Chat(game){
     
     this.pridej = function(chat,typ,zprava,time){
         this.otevri(chat,true);
-        $("#mess"+chat).append("<div class='"+typ+"' title='"+time+"'>"+zprava+"</div>");
+        $("#mess"+chat).append($("<div>").addClass(typ).attr("title", time).text(zprava));
         $("#mess"+chat).scrollTop(999999999);
     };
 }

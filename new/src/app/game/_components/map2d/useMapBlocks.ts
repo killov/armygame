@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { blockKey, MAX_BLOCK_REQUEST, type BlockQuery, type MapBlock } from '@/lib/game/mapBlocks';
+import { useRealtimeEvent } from '../Realtime';
 
 const REFRESH_MS = 8_000;
 const MAX_CACHED_BLOCKS = 144;
@@ -8,14 +9,27 @@ export function useMapBlocks(requestKey: string) {
     const cache = useRef(new Map<string, MapBlock>());
     const [blocks, setBlocks] = useState(() => new Map<string, MapBlock>());
     const [failed, setFailed] = useState(false);
+    const refreshCurrent = useRef<(() => void) | null>(null);
+
+    useRealtimeEvent('mapa_refresh', ({ blocks }) => {
+        const visible = new Set(requestKey.split(','));
+        if (blocks.some((block) => visible.has(blockKey(block)))) refreshCurrent.current?.();
+    });
+    // Po odpojení server nemá klientův snapshot. Cache se ověří proti aktuálním verzím.
+    useRealtimeEvent('ready', () => refreshCurrent.current?.());
 
     useEffect(() => {
         if (!requestKey) return;
         const keys = requestKey.split(',');
         const controller = new AbortController();
         let busy = false;
+        let pending = false;
         async function refresh() {
-            if (busy || document.hidden) return;
+            if (controller.signal.aborted || document.hidden) return;
+            if (busy) {
+                pending = true;
+                return;
+            }
             busy = true;
             try {
                 const queries = keys.map((key): BlockQuery => {
@@ -55,14 +69,20 @@ export function useMapBlocks(requestKey: string) {
                 if (!controller.signal.aborted) setFailed(true);
             } finally {
                 busy = false;
+                if (pending) {
+                    pending = false;
+                    void refresh();
+                }
             }
         }
 
+        refreshCurrent.current = refresh;
         void refresh();
         const timer = window.setInterval(refresh, REFRESH_MS);
         window.addEventListener('focus', refresh);
         document.addEventListener('visibilitychange', refresh);
         return () => {
+            refreshCurrent.current = null;
             controller.abort();
             window.clearInterval(timer);
             window.removeEventListener('focus', refresh);

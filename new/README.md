@@ -16,6 +16,19 @@ Migrace `1_users_heslo_bcrypt` rozšiřuje `users.heslo` na 60 znaků kvůli bcr
 
 Seed (`prisma/seed.ts`, port `install.php`) vygeneruje mapu 400×400 a 40×40 bloků; naplněné tabulky přeskočí.
 
+## Chat a realtime
+
+Herní rám používá jeden SSE stream na kartu prohlížeče. Zprávy se odesílají běžným
+HTTP POSTem a stream používá stávající session cookie, takže Next aplikace obslouží
+obě strany bez samostatné WebSocket služby. Soukromá historie zůstává v tabulce
+`chat`. Ke zprávám a dokončeným akcím vzniká ve stejné transakci doručovací záznam
+v MySQL, díky kterému Next a worker sdílí události a prohlížeč je po výpadku dočte
+přes `Last-Event-ID`. Worker záznamy po 24 hodinách uklízí.
+
+Stream posílá `mapa_refresh` při změně verzí v `mapa_bloky`. Herní rám znovu
+ověří viditelné bloky a po návratu do jiné oblasti porovná verze jejích bloků.
+Po obnovení spojení klient ověří viditelnou mapu i bez historie těchto událostí.
+
 ## Lokálně přes compose
 
 ```bash

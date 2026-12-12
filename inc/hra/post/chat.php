@@ -26,10 +26,11 @@ if(isset($_POST["id"])){
             }
             if($data){     
                 foreach($data as $d){
+                    $text = htmlspecialchars($d["text"], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
                     if($d["u1"] == $user->data["id"]){
-                        $ret .= "<div class='my' title='".date("d.m.Y H:i:s",$d["time"])."'>".$d["text"]."</div>";
+                        $ret .= "<div class='my' title='".date("d.m.Y H:i:s",$d["time"])."'>".$text."</div>";
                     }else{
-                        $ret .= "<div class='vy' title='".date("d.m.Y H:i:s",$d["time"])."'>".$d["text"]."</div>";
+                        $ret .= "<div class='vy' title='".date("d.m.Y H:i:s",$d["time"])."'>".$text."</div>";
                     }
                 }
             }

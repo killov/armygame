@@ -3,6 +3,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PrismaClient } from '@prisma/client';
 import { dohonStav, zpracujUlohy } from '../src/services/engine';
+import { pruneRealtime } from '../src/repositories/realtimeEvents';
 
 const INTERVAL_MS = 5000;
 
@@ -12,10 +13,15 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => 
 
 async function main(): Promise<void> {
   console.info('engine: start');
+  let nextPrune = 0;
   while (!stop.signal.aborted) {
     try {
       await dohonStav(prisma);
       await zpracujUlohy(prisma);
+      if (Date.now() >= nextPrune) {
+        await pruneRealtime(prisma);
+        nextPrune = Date.now() + 60_000;
+      }
     } catch (err) {
       console.error('engine: průchod selhal', err);
     }

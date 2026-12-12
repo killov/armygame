@@ -1,0 +1,190 @@
+.dock {
+  position: fixed;
+  right: 10px;
+  bottom: 10px;
+  z-index: 80;
+  max-width: calc(100% - 20px);
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.windows {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: 100%;
+  max-height: calc(100dvh - 9rem);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.conversation,
+.search {
+  box-sizing: border-box;
+  width: min(19rem, calc(100vw - 20px));
+  color: #242424;
+  background: #fff;
+  border: 1px solid #555;
+  border-radius: 4px;
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.minimized {
+  width: auto;
+  max-width: min(19rem, calc(100vw - 20px));
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  background: linear-gradient(#ededed, #bdbdbd);
+
+  button {
+    min-height: 34px;
+    min-width: 34px;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+  }
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-weight: bold;
+}
+
+.history {
+  height: min(12rem, 40dvh);
+  overflow: auto;
+  overflow-anchor: none;
+  padding: 5px;
+  background: #f5f5f5;
+  font-size: 14px;
+}
+
+.older {
+  display: block;
+  margin: 4px auto;
+}
+
+.own,
+.other {
+  display: grid;
+  justify-items: start;
+  margin: 4px 0;
+}
+
+.own {
+  justify-items: end;
+}
+
+.author {
+  font-size: 12px;
+}
+
+.message {
+  max-width: 100%;
+  padding: 4px 7px;
+  border-radius: 4px;
+  background: #e4e4e4;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.own .message {
+  background: #dcebd3;
+}
+
+.compose,
+.search form {
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: 4px;
+    font-size: 16px;
+  }
+}
+
+.sendError {
+  color: #912929;
+  padding: 0 5px;
+}
+
+.launcher {
+  position: relative;
+  pointer-events: auto;
+}
+
+.launcher .search {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  right: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 2px;
+
+  p,
+  ul {
+    margin: 4px;
+  }
+
+  ul {
+    padding: 0;
+    max-height: min(14rem, 30dvh);
+    overflow: auto;
+    list-style: none;
+  }
+
+  li button {
+    width: 100%;
+    text-align: left;
+  }
+}
+
+@media (max-width: 1000px) {
+  .dock {
+    left: 10px;
+    right: auto;
+    justify-items: start;
+  }
+
+  .windows {
+    justify-content: flex-start;
+  }
+
+  .conversation:not(.active) {
+    width: auto;
+    max-width: min(19rem, calc(100vw - 20px));
+
+    .body {
+      display: none;
+    }
+  }
+
+  .active {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .launcher .search {
+    left: 0;
+    right: auto;
+  }
+}
