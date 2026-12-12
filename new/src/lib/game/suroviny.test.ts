@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cas, penize, refreshCas, stripTags, surovina, validujPrejmenovani } from './suroviny';
+import { cas, penize, refreshCas, stripTags, surovina, trvani, validujPrejmenovani } from './suroviny';
 
 describe('surovina', () => {
     it('roste podle hodinové produkce a floor jako PHP', () => {
@@ -43,6 +43,12 @@ describe('cas', () => {
     it('24 h a víc přeteče přes h % 24 jako originál', () => {
         expect(cas(86_400)).toBe('00:00:00');
         expect(cas(90_061)).toBe('01:01:01');
+    });
+});
+
+describe('trvani', () => {
+    it('zachová celkový počet hodin jako PHP FAQ', () => {
+        expect(trvani(90_061)).toBe('25:01:01');
     });
 });
 

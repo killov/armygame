@@ -208,6 +208,7 @@ model stat {
   clenu  Int
   pop    Int
   poradi Int
+  mest   Int    @default(0)
 }
 
 model stat_pozvanky {
@@ -246,6 +247,7 @@ model users {
   v4        Int
   v5        Int
   banka     Int
+  profil    String @default("") @db.VarChar(1000)
 }
 
 model ws_auth {

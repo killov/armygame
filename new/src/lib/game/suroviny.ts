@@ -26,7 +26,12 @@ function dveCislice(n: number): string {
 
 /** cas() ze script.js — hh:mm:ss, hodiny jako originál přetečou přes 24 (h % 24). */
 export function cas(sekundy: number): string {
-    const h = Math.floor(sekundy / 3600) % 24;
+    return trvani(sekundy % 86_400);
+}
+
+/** cas() z inc/class.php, používaný pro doby výstavby a výcviku v nápovědě. */
+export function trvani(sekundy: number): string {
+    const h = Math.floor(sekundy / 3600);
     const m = Math.floor((sekundy % 3600) / 60);
     const s = sekundy % 60;
     return `${dveCislice(h)}:${dveCislice(m)}:${dveCislice(s)}`;

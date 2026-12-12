@@ -93,12 +93,12 @@ async function statistika(tx: Tx): Promise<void> {
     SET u.pop = s.pop, u.mest = s.mest, u.poradi = s.poradi`;
   await tx.$executeRaw`
     UPDATE stat st JOIN (
-      SELECT u.stat AS id, SUM(u.pop) AS pop, COUNT(*) AS clenu,
+      SELECT u.stat AS id, SUM(u.pop) AS pop, SUM(u.mest) AS mest, COUNT(*) AS clenu,
              ROW_NUMBER() OVER (ORDER BY SUM(u.pop) DESC, u.stat) AS poradi
       FROM users u JOIN stat clen ON clen.id = u.stat
       GROUP BY u.stat
     ) s ON s.id = st.id
-    SET st.pop = s.pop, st.clenu = s.clenu, st.poradi = s.poradi`;
+    SET st.pop = s.pop, st.mest = s.mest, st.clenu = s.clenu, st.poradi = s.poradi`;
   await tx.$executeRaw`
     DELETE st FROM stat st LEFT JOIN users u ON u.stat = st.id WHERE u.id IS NULL`;
 }

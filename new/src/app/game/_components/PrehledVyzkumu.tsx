@@ -7,6 +7,7 @@ import { DatabaseService } from '@/db/DatabaseService';
 import { VYZKUM_IDS, penize } from '@/lib/game/vzorce';
 import { jeVyzkumId, nazevVyzkumu, vyzkumCas, vyzkumCena, vyzkumPozadavky } from '@/lib/vyzkumData';
 import { HODNOTY } from '@/lib/game/data';
+import { LANG } from '@/lib/game/lang';
 import { VycvikForm } from './VycvikForm';
 import styles from './vycvik.module.scss';
 
@@ -44,6 +45,7 @@ export async function PrehledVyzkumu({ mesto }: { mesto: mesto }) {
           return (
             <section key={id} className={styles.card}>
               <h3>{nazev}</h3>
+              <p><Link href={`/game/faq?sekce=vyzkum&id=${id}`}>{LANG[136]} – {nazev}</Link></p>
               <p>Úroveň {level} / {maximum}</p>
               {level < maximum && (
                 <>

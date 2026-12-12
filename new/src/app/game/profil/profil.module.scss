@@ -1,0 +1,36 @@
+.nadpis.nadpis {
+  height: auto;
+  min-height: 30px;
+  overflow-wrap: anywhere;
+}
+
+.udaje {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+
+  dt {
+    font-weight: bold;
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.popis {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.form {
+  margin-bottom: 12px;
+
+  textarea {
+    display: block;
+    width: 100%;
+    max-width: 40rem;
+    margin: 4px 0 8px;
+    font: inherit;
+  }
+}

@@ -622,7 +622,7 @@ describe('zpracujUlohy', () => {
 
     const hraci = await prisma.users.findMany({ select: { pop: true, mest: true, poradi: true }, orderBy: { id: 'asc' } });
     expect(hraci).toEqual([{ pop: 50, mest: 2, poradi: 2 }, { pop: 80, mest: 1, poradi: 1 }]);
-    expect(await prisma.stat.findMany()).toMatchObject([{ id: 1, pop: 130, clenu: 2, poradi: 1 }]);
+    expect(await prisma.stat.findMany()).toMatchObject([{ id: 1, pop: 130, mest: 3, clenu: 2, poradi: 1 }]);
     expect(await prisma.tasks.count()).toBe(0);
   });
 

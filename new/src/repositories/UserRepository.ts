@@ -1,6 +1,6 @@
 import { component } from "ironbean";
 import { DatabaseService } from "../db/DatabaseService";
-import { users } from "@prisma/client";
+import { Prisma, users } from "@prisma/client";
 
 @component
 export class UserRepository {
@@ -18,7 +18,7 @@ export class UserRepository {
         return this.db.client.users.findFirst({ where: { email } });
     }
 
-    async create(data: Omit<users, "id">): Promise<users> {
+    async create(data: Omit<Prisma.usersCreateInput, "id">): Promise<users> {
         return this.db.client.users.create({ data });
     }
 

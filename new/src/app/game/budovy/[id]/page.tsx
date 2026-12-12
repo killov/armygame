@@ -5,7 +5,7 @@ import { DatabaseService } from '@/db/DatabaseService';
 import { CityService } from '@/services/CityService';
 import { dohonStavRequestu } from '@/services/engine/request';
 import { type SurovinaId } from '@/lib/game/data';
-import { nazevBudovy } from '@/lib/game/lang';
+import { LANG, nazevBudovy } from '@/lib/game/lang';
 import { banka, jeBudovaId, penize, produkce as hodinovaProdukce, sklad, stavbaUrychleni } from '@/lib/game/vzorce';
 import { OBCHOD, obchodnici } from '@/lib/game/obchod';
 import { jeIdMesta } from '@/services/obchod';
@@ -210,6 +210,7 @@ export default async function BuildingDetailPage({ params, searchParams }: {
   return (
     <div style={pageStyle}>
       <Link href="/game/budovy">← Zpět na budovy</Link>
+      {' · '}<Link href={`/game/faq?sekce=budovy&id=${buildingId}`}>{LANG[136]}</Link>
       <header style={headerStyle}>
         <span style={iconStyle} aria-hidden>{BUDOVA_IKONY[buildingId]}</span>
         <div>

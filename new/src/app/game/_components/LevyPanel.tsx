@@ -41,6 +41,7 @@ export function LevyPanel({
                 <h2><Link href="/game/mapa">Poslat jednotky</Link></h2>
                 <h2><Link href="/game/pohyb">Pohyb jednotek</Link></h2>
                 <h2><Link href="/game/hlaseni">Bitevní hlášení</Link></h2>
+                <h2><Link href="/game/faq">{LANG[136]}</Link></h2>
             </div>
         </aside>
     );

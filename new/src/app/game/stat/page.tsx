@@ -47,7 +47,7 @@ export default async function StatPage({ searchParams }: { searchParams: Promise
                             <tbody>
                                 {stat.clenove.map((clen) => (
                                     <tr key={clen.id}>
-                                        <td>{clen.jmeno}</td>
+                                        <td><Link href={`/game/profil/${clen.id}`}>{clen.jmeno}</Link></td>
                                         <td>{pravaStatu({ stat: stat.id, sp_all: clen.sp_all }, stat.id).spravovatPozvanky ? 'Správce' : 'Člen'}</td>
                                         <td>{clen.mest}</td>
                                         <td>{clen.pop.toLocaleString('cs-CZ')}</td>

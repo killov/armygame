@@ -1,9 +1,10 @@
 import type { mesto, users } from '@prisma/client';
+import Link from 'next/link';
 import { startUnitResearchAction, trainUnitsAction } from '@/app/actions/army';
 import { Odpocet } from '@/app/_components/ui/Odpocet';
 import { jednotkaCas, jednotkaCena, jednotkaPozadavky, jednotkyMax, vycvikovaBudova,
   type VycvikovaBudova } from '@/lib/armyData';
-import { nazevJednotky } from '@/lib/game/lang';
+import { LANG, nazevJednotky } from '@/lib/game/lang';
 import { JEDNOTKA_IDS, pechotniSpotreba, type Suroviny } from '@/lib/game/vzorce';
 import { konecVycviku, type VycvikovaFronta } from '@/services/armada';
 import { CenaStavby } from './Stavby';
@@ -58,6 +59,7 @@ export function PrehledVycviku({ mesto, user, budova, zasoby, fronta, populace }
           return (
             <section key={id} className={styles.card}>
               <h3>{nazev}</h3>
+              <p><Link href={`/game/faq?sekce=jednotky&id=${id}`}>{LANG[136]} – {nazev}</Link></p>
               <p>Doma <strong>{mesto[`j${id}`]}</strong></p>
               <CenaStavby cena={cena} />
               <p>{cas} s{odemcena ? '/ks' : ' výzkum'}{spotreba > 0 && odemcena && ` · spotřeba ${spotreba} jídla/h`}</p>

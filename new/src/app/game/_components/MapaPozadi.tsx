@@ -38,20 +38,33 @@ interface HomeCity {
 }
 
 /** Mount v herním rámu zachovává pozici i blokovou cache při navigaci mezi okny hry. */
-export function MapaPozadi({ home, ownState, units, interactive }: {
+export function MapaPozadi({ home, ownState, units, interactive, focus }: {
     home: HomeCity;
     ownState: number;
     units: number[];
     interactive: boolean;
+    focus: Pick<HomeCity, 'x' | 'y'> | null;
 }) {
     const surface = useRef<HTMLDivElement>(null);
     const [viewport, setViewport] = useState({ width: 0, height: 0 });
-    const [view, setView] = useState(() => ({ homeId: home.id, camera: centerCamera(home.x, home.y) }));
+    const focusKey = focus ? `${focus.x}:${focus.y}` : null;
+    const [view, setView] = useState(() => ({
+        focusKey,
+        homeId: home.id,
+        camera: centerCamera(focus?.x ?? home.x, focus?.y ?? home.y),
+    }));
     const [choice, setChoice] = useState<Mode | null>(null);
     const [webglFailed, setWebglFailed] = useState(false);
     const [atlasFailed, setAtlasFailed] = useState(false);
     const [target, setTarget] = useState<SelectedCity | null>(null);
     const [webglRequest, setWebglRequest] = useState('');
+    // Odkaz vycentruje mapu při vstupu, po něm dál funguje posun i zoom.
+    if (view.focusKey !== focusKey) {
+        setView(focus
+            ? { focusKey, homeId: home.id, camera: centerCamera(focus.x, focus.y) }
+            : { ...view, focusKey });
+        if (focus) setTarget(null);
+    }
     const preference = useSyncExternalStore(subscribeToStorage, storedMode, serverMode);
     const camera = view.homeId === home.id ? view.camera : centerCamera(home.x, home.y);
     const mode: Mode | null = webglFailed ? '2d' : choice ?? preference;
@@ -69,7 +82,7 @@ export function MapaPozadi({ home, ownState, units, interactive }: {
     }, []);
 
     const setCamera = useCallback((next: Camera) => {
-        setView({ homeId: home.id, camera: next });
+        setView(current => ({ ...current, homeId: home.id, camera: next }));
     }, [home.id]);
     const fallback = useCallback(() => setWebglFailed(true), []);
     const atlasFailure = useCallback(() => setAtlasFailed(true), []);
