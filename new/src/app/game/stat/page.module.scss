@@ -1,0 +1,61 @@
+.heading.heading {
+  height: auto;
+  min-height: 30px;
+  overflow-wrap: anywhere;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0 0 12px;
+  padding: 0 8px;
+
+  dd {
+    margin: 0;
+    font-weight: bold;
+  }
+}
+
+.table {
+  overflow-x: auto;
+  margin-bottom: 12px;
+}
+
+.invitations {
+  list-style: none;
+  padding: 0;
+
+  li {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 0 8px;
+    overflow-wrap: anywhere;
+  }
+}
+
+.form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 4px 8px;
+  padding: 4px 0 8px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+
+  input {
+    width: 100%;
+  }
+}
+
+.error {
+  width: 100%;
+  color: #a00000;
+  margin: 0;
+}
