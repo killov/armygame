@@ -19,7 +19,7 @@ const BASE = typeof args === 'object' && args ? (args.base || '') : ''
 // Na CLAUDE session: hlavní model na DEV/CR/QA/ARCH, GATE na `haiku` — GATE jen
 // pouští tři příkazy a čte ocas výstupu, žádný úsudek (proměřeno 15. 9. 2026 nad
 // 20 běhy: GATE na sonnetu = 70 volání / 2,2 M tokenů, avg 32k — většina byl
-// nezkrocený výstup test:unit, ne model; ocasy výstupu to řeší, haiku stačí).
+// nezkrocený výstup Vitest, ne model; ocasy výstupu to řeší, haiku stačí).
 //
 // Na PROXY session je odchylka PROMĚŘENÁ (4. 9. 2026, Codex Plus, tentýž task
 // dvakrát): ARCH bez pinu dědil hlavní model a byl nejdražší položka běhu
@@ -42,7 +42,7 @@ const MAX_ROUNDS = 20
 // pošleme task k ručnímu otestování — místo mlácení do 20 kol na něčem, co se
 // živě neověří (křehké/nesdrojitelné prostředí, flaky flow).
 const MAX_QA_FAILS = 3
-// FAIL kvůli PROSTŘEDÍ (server nenaběhl, dind nespojený, stale .next) není bug
+// FAIL kvůli PROSTŘEDÍ (server nenaběhl, MySQL nedostupná, stale .next) není bug
 // v kódu — točit kvůli němu celé kolo DEV → GATE → CR (~210k tokenů) je plýtvání.
 // Místo toho se QA zopakuje rovnou (kód se nezměnil), max tolikrát:
 const MAX_QA_ENV_RETRIES = 2
@@ -80,8 +80,7 @@ const hasNoRuntimeSurface = (f) => NO_RUNTIME_SURFACE.some((re) => re.test(f))
 const UI_SURFACE = [
   /^src\/components\//,
   /^src\/app\/(?!api\/)/,
-  /\.css$/i,
-  /(^|\/)tailwind\.config\./,
+  /\.s?css$/i,
 ]
 const hasUiSurface = (f) => UI_SURFACE.some((re) => re.test(f))
 // Kolik tokenů si necháváme na dojetí (poslední GATE + úklid), když uživatel
@@ -128,8 +127,8 @@ const GATE_SCHEMA = {
   type: 'object', additionalProperties: false,
   properties: {
     changedFiles: { type: 'array', items: { type: 'string' }, description: 'Reálný seznam změněných/přidaných souborů ve working tree (z `git status --porcelain`, včetně untracked).' },
-    typecheckOk: { type: 'boolean', description: 'Skutečný exit `npm run typecheck:root` (plný root tsc se stropem haldy) == 0.' },
-    unitOk: { type: 'boolean', description: 'Skutečný exit `npm run test:unit` == 0.' },
+    typecheckOk: { type: 'boolean', description: 'Skutečný exit `npm run typecheck` == 0.' },
+    unitOk: { type: 'boolean', description: 'Skutečný exit `npm test` == 0.' },
     details: { type: 'string', description: 'Když je typecheck NEBO unit červený: výtah z výstupu (ocas s chybami). Jinak prázdné.' },
   },
   required: ['changedFiles', 'typecheckOk', 'unitOk'],
@@ -138,12 +137,12 @@ const QA_SCHEMA = {
   type: 'object', additionalProperties: false,
   properties: {
     verdict: { type: 'string', enum: ['PASS', 'FAIL'] },
-    failKind: { type: 'string', enum: ['bug', 'env'], description: 'Jen u FAIL: `bug` = appka se chová špatně (flow doklikán, chování neodpovídá zadání). `env` = nedostal ses k ověření chování — server/dind nenaběhl, stale .next, port mrtvý, spec infra. Když sis flow proklikal a padlo chování, je to `bug` i kdyby prostředí zlobilo.' },
+    failKind: { type: 'string', enum: ['bug', 'env'], description: 'Jen u FAIL: `bug` = appka se chová špatně (flow doklikán, chování neodpovídá zadání). `env` = nedostal ses k ověření chování — aplikace nebo MySQL nenaběhla, stale .next, port mrtvý, spec infra. Když sis flow proklikal a padlo chování, je to `bug` i kdyby prostředí zlobilo.' },
     report: { type: 'string', description: 'Co jsi v prohlížeči proklikal a jak to dopadlo; u FAIL konkrétně který krok a proč (co jsi čekal vs. co přišlo).' },
     spec: { type: 'string', description: 'Jaký Playwright *.spec.ts jsi přidal/rozšířil (tests/cloud/) a s jakým výsledkem (npx playwright test běh), nebo proč to nešlo.' },
     mobileChecked: { type: 'boolean', description: '`true` jen když jsi dotčený flow reálně prošel i v mobilním viewportu 390×844 (mobile + touch emulace) včetně kontroly přetečení. U změny bez UI povrchu `false`.' },
     mobileNotes: { type: 'string', description: 'Výsledek mobilního průchodu: `scrollWidth − clientWidth` na dotčených obrazovkách, pojmenovaní viníci přetečení / text zalomený po písmenech, cesta k mobilnímu screenshotu. U změny bez UI povrchu proč se mobil netestoval.' },
-    envRecovery: { type: 'string', enum: ['recovered', 'failed', 'not_needed'], description: 'Recovery prostředí (Zdena-QA, „Když prostředí nenaběhne"): `recovered` = něco leželo (typicky exited `dind`) a nahodil(a) jsi to (`start_session_container` → `_ping` → `workmux:daemon`; běžící, ale rozbitý sidecar `session_container_logs` → `session_container_action` restart → `recreate_session_container` s `wipeVolumes: true`), `failed` = recovery postup jsi prošel(a) celý a prostředí pořád nežije, `not_needed` = prostředí běželo.' },
+    envRecovery: { type: 'string', enum: ['recovered', 'failed', 'not_needed'], description: 'Výsledek obnovy aplikace, workeru nebo MySQL podle instrukcí Zdena-QA.' },
     envRecoveryNote: { type: 'string', description: 'Co přesně jsi při recovery zkoušel(a) a s jakým výsledkem (stav sidecarů, odpověď `start_session_container` / `session_container_action` / `recreate_session_container`, `_ping`, `✔ connected`).' },
   },
   // mobileChecked/mobileNotes/envRecovery záměrně ne v `required` — tolerance k agentům/běhům, co je ještě neznají.
@@ -175,10 +174,8 @@ const CR_SCHEMA = {
 // s konkrétní kotvou (1–3 soubory) mimo sdílené seamy a mixed-version hranici.
 // V pochybnostech (žádná kotva, seam keyword, dlouhé zadání) jede `heavy` —
 // falešné `light` stojí zahozené kolo, falešné `heavy` jen jeden ARCH pass.
-// Kromě sdílených seamů i trap-heavy zóny z gotchas, kde „malá" změna tiše
-// rozbije invariant (okna/webview: append-only mount, jeden divák nad PTY;
-// WS terminál data-plane) — tam light režim nepatří ani u krátkého zadání.
-const SEAM_RE = /(src\/lib\/db|redis\/bus|getDockerClient|agent[- ]?mux|\bRLS\b|ownership|initDb|\bDDL\b|agent-relay|agent-hop|mixed-version|cache invalidac|pub[/-]?sub|window-slots|live-tabs|slot-window|slot-store|pane-content|webview|ws-server|terminal-hold)/i
+// I malé změny transakcí, zpracování workeru a realtime potřebují plán.
+const SEAM_RE = /(prisma\/|src\/db|src\/repositories|src\/services\/engine|src\/app\/actions|realtime|ownership|transakc|migrac)/i
 const TASK_FILE_RE = /[\w./-]+\.(?:ts|tsx|mjs|cjs|js|jsx|css|md|sql|ya?ml)(?::\d+)?/g
 const taskAnchorFiles = new Set((TASK.match(TASK_FILE_RE) || []).map((a) => a.split(':')[0]))
 const lightMode = TASK.length < 2000 && taskAnchorFiles.size >= 1 && taskAnchorFiles.size <= 3 && !SEAM_RE.test(TASK)
@@ -221,8 +218,8 @@ const arch = lightMode ? null : await agent(
   },
 )
 const plan = arch?.plan || (lightMode
-  ? '(lehký režim — triáž vyhodnotila task jako ohraničený, samostatný plán se nedělal; naplánuj si to sám při psaní a drž WorkMux konvence)'
-  : '(architekt nevrátil plán — DEV se řídí přímo zadáním a WorkMux konvencemi)')
+  ? '(lehký režim — triáž vyhodnotila task jako ohraničený, samostatný plán se nedělal; naplánuj si to sám při psaní a drž konvence Armygame)'
+  : '(architekt nevrátil plán — DEV se řídí přímo zadáním a konvencemi Armygame)')
 const filesHint = arch?.files?.length
   ? arch.files.map((f) => `- ${f.path}${f.why ? ` — ${f.why}` : ''}`).join('\n')
   : (lightMode ? '(lehký režim — dotčená místa si najdi sám podle zadání)' : '(ARCH nevytipoval soubory — najdi si dotčená místa sám)')
@@ -259,7 +256,7 @@ let round = 0
 let deadDevRounds = 0
 let qaFails = 0
 let needsManualQa = false
-// Prostředí je mrtvé i po recovery z QA (dind nejde nahodit zevnitř) — orchestrátor
+// Prostředí je mrtvé i po recovery z QA — orchestrátor
 // má zavolat člověka a nebrat další tasky, ne točit kola na mrtvém prostředí.
 let envDead = false
 let qaSkipped = false
@@ -268,7 +265,7 @@ let scopeCreep = false
 let creepRounds = 0
 let prevBlockerFiles = new Set()
 // Blockery z minulého CR kola — ověřovací CR kolo je dostane do promptu, aby
-// necouralo celý diff od nuly (CR stál ~100k/kolo bez ohledu na to, jestli
+// nečetlo celý diff od nuly (CR stál ~100k/kolo bez ohledu na to, jestli
 // ověřoval fix jednoho bodu, nebo dělal první review). Přežívá GATE-červená
 // kola (blockery pořád platí), nuluje se na APPROVE.
 let prevCrBlockers = []
@@ -311,7 +308,7 @@ for (round = 1; round <= MAX_ROUNDS; round++) {
           ].filter(Boolean).join(' ')
         : null,
       `Naimplementuj / oprav kód podle plánu a feedbacku. Feedback od CR a QA je závazný — projdi ho bod po bodu. Working tree je společný deliverable, needituj mimo scope.`,
-      `LEVNÁ BRÁNA JDE PO TOBĚ: samostatný gate agent (levný model) hned po tobě spustí plný \`npm run typecheck:root\` a CELÝ \`npm run test:unit\`. Ty tu plnou sadu NEPOUŠTĚJ — trvá minuty a její výstup ti jen zaplaví kontext. Před vrácením výsledku spusť \`npm run typecheck:app\` (src/ + server/, polovina paměti plného; plný root nech na GATE) — nikdy souběžně s \`next dev\`/buildem ani druhým tsc, jen jeden tsc naráz (AGENTS.md, WOR-636) — a cíleně JEN testy, kterých ses dotkl (\`npx jest <cesta/vzor>\`). Zbytek dopočítá GATE; když něco chytí, přijde ti to jako feedback do dalšího kola.`,
+      `Před vrácením výsledku spusť npm run typecheck a cílené npm test -- <vzor>. Plnou sadu Vitest provede GATE s přístupem k testovací MySQL.`,
     ].filter(Boolean).join('\n\n'),
     { agentType: 'Zdena-DEV', phase: 'Smyčka', schema: DEV_SCHEMA, label: `kolo ${round}: DEV` },
   )
@@ -332,10 +329,10 @@ for (round = 1; round <= MAX_ROUNDS; round++) {
     [
       `Nejsi vývojář — kód NEEDITUJ. Jsi měřicí brána. Spusť přesně tyhle příkazy v repu a vrať PRAVDIVÝ výsledek:`,
       `1) \`git status --porcelain\` → do \`changedFiles\` dej všechny změněné/přidané/untracked cesty.`,
-      // Výstupy schválně useknuté na ocas — plný test:unit výpis je desítky
+      // Výstupy schválně useknuté na ocas — plný Vitest výpis je desítky
       // kilobajtů v kontextu za jeden boolean. Exit code drž přes PIPESTATUS.
-      `2) \`npm run typecheck:root 2>&1 | tail -40; echo "TSC_EXIT=\${PIPESTATUS[0]}"\` → \`typecheckOk\` = (TSC_EXIT == 0).`,
-      `3) \`npm run test:unit -- --silent 2>&1 | tail -60; echo "UNIT_EXIT=\${PIPESTATUS[0]}"\` → \`unitOk\` = (UNIT_EXIT == 0).`,
+      `2) \`npm run typecheck 2>&1 | tail -40; echo "TSC_EXIT=\${PIPESTATUS[0]}"\` → \`typecheckOk\` = (TSC_EXIT == 0).`,
+      `3) \`npm test -- --silent 2>&1 | tail -60; echo "UNIT_EXIT=\${PIPESTATUS[0]}"\` → \`unitOk\` = (UNIT_EXIT == 0).`,
       `Když je typecheck nebo unit červený, do \`details\` dej ten useknutý ocas s konkrétními chybami (soubor:řádek). Nic nefixuj, nic dalšího nečti, jen změř a nahlas.`,
     ].join('\n'),
     { agentType: 'general-purpose', phase: 'Smyčka', schema: GATE_SCHEMA, label: `kolo ${round}: GATE`, model: MODELS.gate, effort: 'low' },
@@ -345,7 +342,7 @@ for (round = 1; round <= MAX_ROUNDS; round++) {
 
   if (!gate || !gate.typecheckOk || !gate.unitOk) {
     log(`kolo ${round}: GATE červená (typecheck=${gate?.typecheckOk ?? 'ERR'}, unit=${gate?.unitOk ?? 'ERR'}) — CR/QA se nepouští`)
-    feedback = `LEVNÁ BRÁNA ČERVENÁ (oprav, než půjde dál — CR ani živé QA se kvůli tomu nespustilo):\n${gate?.details || '(typecheck nebo unit je červený; GATE neuvedl detail — spusť `npm run typecheck:root` a `npm run test:unit` a oprav)'}`
+    feedback = `LEVNÁ BRÁNA ČERVENÁ (oprav, než půjde dál — CR ani živé QA se kvůli tomu nespustilo):\n${gate?.details || '(typecheck nebo unit je červený; GATE neuvedl detail — spusť `npm run typecheck` a `npm test` a oprav)'}`
     continue
   }
 
@@ -358,7 +355,7 @@ for (round = 1; round <= MAX_ROUNDS; round++) {
       `Zadání, které diff plní (nálezy měř vůči němu — co zadání výslovně chce, není blocker):\n${TASK}`,
       `Zreviewuj JEN diff aktuálního working tree${BASE ? ` (git diff ${BASE})` : ' (git diff)'}, ne celý repo.`,
       `Změněné soubory (z gitu):\n${changedList}`,
-      `BRÁNA UŽ PROBĚHLA — \`npm run typecheck:root\` i \`npm run test:unit\` jsou ZELENÉ (změřil gate agent těsně před tebou, na ${changedFiles.length} změněných souborech). NESPOUŠTĚJ je znovu, ani eslint: je to minuty běhu a hromada výstupu v kontextu za informaci, kterou už máš. Tvoje přidaná hodnota je to, co build nechytí — seamy, statelessness, n+1, znovupoužití, pasti z gotchas.`,
+      `BRÁNA UŽ PROBĚHLA — \`npm run typecheck\` i \`npm test\` jsou ZELENÉ (změřil gate agent těsně před tebou, na ${changedFiles.length} změněných souborech). NESPOUŠTĚJ je znovu, ani eslint: je to minuty běhu a hromada výstupu v kontextu za informaci, kterou už máš. Tvoje přidaná hodnota je to, co build nechytí — seamy, statelessness, n+1, znovupoužití, pasti z gotchas.`,
       `ROZSAH VERDIKTU: \`blockers\` = jen nálezy ve ZMĚNĚNÝCH řádcích diffu, ty drží REQUEST_CHANGES. Cokoli mimo diff (stejný hřích v sousední komponentě, starší dluh, „chtělo by to projít celé") patří do \`followUps\` — je to platný nález, ale řeší se samostatným taskem, ne dalším kolem téhle smyčky. Nenuť DEVa rozšiřovat diff, tím si jen vyrobíš novou plochu ke kritice.`,
       // Ověřovací kolo: CR je nový kontext a bez tohohle znovu objevuje celý
       // diff (~100k/kolo). Když minulé kolo mělo blockery, primární práce je
@@ -433,7 +430,7 @@ for (round = 1; round <= MAX_ROUNDS; round++) {
   const uiChanged = changedFiles.some(hasUiSurface)
 
   // BRÁNA 3 — QA (nejdražší, živý prohlížeč): až když CR schválil.
-  // Vnitřní retry na `failKind: 'env'`: pád prostředí (server nenaběhl, dind,
+  // Vnitřní retry na `failKind: 'env'`: pád prostředí (server nenaběhl, MySQL není dostupná,
   // stale .next) není bug v kódu — nové kolo DEV → GATE → CR by jelo na
   // NEZMĚNĚNÉM stromu (~210k tokenů za nic). Opakuje se jen QA s pokynem
   // prostředí dorazit; teprve vyčerpané retry padají do qaFails.
@@ -442,17 +439,17 @@ for (round = 1; round <= MAX_ROUNDS; round++) {
       [
         `Zadání:\n${TASK}`,
         `V tomto kole se změnilo (z gitu):\n${changedList}`,
-        `Rozjeď prostředí a otestuj dotčený flow REÁLNĚ v prohlížeči přes Playwright MCP (browser_* tooly načteš přes ToolSearch: "select:mcp__playwright__browser_navigate,mcp__playwright__browser_snapshot,mcp__playwright__browser_click,mcp__playwright__browser_type"). Bez běžícího prostředí nebo bez proklikání flow je verdikt FAIL, ne "přeskočeno". Po ověření zafixuj scénář jako Playwright *.spec.ts v tests/cloud/ a spusť ho.`,
+        `Rozjeď aplikaci a worker podle README. Dotčený scénář ověř v běžícím Chromium přes Playwright MCP, případně lokálním Playwrightem. Spusť příslušný test přes npm run test:e2e -- <vzor> a uveď výsledek. Bez průchodu v prohlížeči vrať FAIL.`,
         uiChanged
           ? `Změna má UI povrch → dotčený flow projdi POVINNĚ i na mobilu 390×844 (mobile + touch emulace, kontrola přetečení, mobilní screenshot — pravidlo „UI se testuje VŽDY i na mobilu" v tvé definici). Vyplň \`mobileChecked\` a \`mobileNotes\`; PASS bez \`mobileChecked: true\` smyčka nepřijme.`
           : null,
-        `EKONOMIE (neoslabuj tím věrnost — fake PASS pořád neexistuje): (1) Reuse prostředí — pokud už \`dev:cloud\` (:8000) běží, POUŽIJ ho; rebuild (\`build:cloud\`) a restart jen když se změnil klientský bundle nebo je \`.next\` stale (bite #70), ne paušálně. (2) Cílené asserty místo obřích výpisů — preferuj \`browser_evaluate\` (getBoundingClientRect, textContent, WS/network spy) před plným \`browser_snapshot\`/screenshotem. (3) Testuj ÚMĚRNĚ změně — u čistě textové/CSS/kosmetické změny bez runtime chování stačí cílený spec + smoke (+ mobil, má-li změna UI povrch). Rozsah drž na dotčeném flow, nezkoumej celou appku.`,
+        `Je-li už spuštěná Armygame, použij stávající instanci. Ověř přesný dotčený scénář a relevantní regresi. Při testování produkčního buildu ověř aktuálnost .next.`,
         // Opakované kolo: prostředí z minulého QA běhu skoro jistě pořád stojí a
         // scénář je už zafixovaný ve specu. Znovu ho ručně proklikávat od nuly je
         // nejdražší způsob, jak zjistit totéž co `npx playwright test <spec>`.
         qaEnvUp
           ? [
-              `TOHLE UŽ NENÍ PRVNÍ QA KOLO. Prostředí sis rozjel(a) minule a s velkou pravděpodobností pořád běží — než začneš cokoli stavět, ověř to jedním \`browser_navigate\` na :8000 a stav ber jako výchozí (restartuj jen když je fakt mrtvé nebo je potřeba rebuild kvůli změně klientského bundlu).`,
+              `Ověř, zda běží aplikace na QA_BASE_URL (výchozí http://localhost:3000), a použij ji i v tomto kole, pokud odpovídá aktuálnímu kódu.`,
               qa?.spec ? `Z minulého kola existuje spec: ${qa.spec}` : null,
               `POSTUP: (1) pusť ten existující spec (\`npx playwright test <soubor>\`) — pokrývá přesně to, co minule padlo, (2) ručně v prohlížeči doklikej UŽ JEN to, co spec nepokrývá nebo co se od minula změnilo. Zelený spec je plnohodnotné ověření, nemusíš celý flow opakovat rukou. Když spec chybí nebo je irelevantní, testuj normálně.`,
             ].filter(Boolean).join('\n')

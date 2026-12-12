@@ -1,0 +1,14 @@
+.git
+.claude
+.workmux
+.playwright-mcp
+.next
+node_modules
+new
+.env*
+!.env.example
+coverage
+playwright-report
+test-results
+*.tsbuildinfo
+next-env.d.ts

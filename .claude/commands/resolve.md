@@ -8,7 +8,7 @@ argument-hint: <popis úkolu / odkaz na issue>
 Vyřeš zadání spuštěním **Workflow** `resolve` (`.claude/workflows/resolve.js`).
 Ten deterministicky odjede orchestraci: levná **triáž** (potřebuje to architekta?) →
 u těžkého tasku **Zdena-ARCH** naplánuje → smyčka
-**Zdena-DEV** (napíše/opraví kód) → **GATE** (git diff + `typecheck:root` + `test:unit`) →
+**Zdena-DEV** (napíše/opraví kód) → **GATE** (git diff + `npm run typecheck` + `npm test`) →
 **Zdena-CR** (nekompromisní review) → až po **CR: APPROVE** se pustí **Zdena-QA**
 (otestuje přes Playwright), dokud není **CR: APPROVE i QA: PASS** (max 20 kol).
 Brány jedou levné → drahé sekvenčně: na červeném GATE se CR/QA nepustí, na
@@ -119,21 +119,15 @@ launchi**:
   přečte, plán předá textem a DEV čte ty samé soubory znovu). V pochybnostech
   jede `heavy`.
 - **`QA: PASS` bez reálného proklikání v prohlížeči neexistuje.** Zdena-QA testuje
-  živou aplikaci přes Playwright MCP; nerozjeté prostředí / neproklikatelný flow =
+  živou aplikaci přes Playwright MCP nebo lokální Playwright; nerozjeté prostředí / neproklikatelný flow =
   legitimní `QA: FAIL`, který smyčka nesmí uzavřít jako úspěch. FAIL čistě kvůli
   prostředí (`failKind: env`) ale neroztáčí nové kolo DEV → GATE → CR — skript
   zopakuje jen QA (max 2 env retry); když prostředí nejde rozjet ani pak, jde
   task rovnou do `needsManualQa` (další DEV kolo na nezměněném stromu by ho
   nerozjelo taky). Než QA vrátí `failKind: env`, musí projít recovery postup
-  (spadlý sidecar → `start_session_container`; běžící, ale rozbitý sidecar →
-  `session_container_logs` → `session_container_action` restart →
-  `recreate_session_container` s `wipeVolumes: true`; `_ping`, `workmux:daemon`) a vyplnit
-  `envRecovery`. `envRecovery: failed` = recovery nepomohlo → skript už žádný env
-  retry nedělá a vrátí `envDead: true` (+ `envDeadReason`): řekni uživateli, že
-  prostředí potřebuje zásah z hostu (dind nejde nahodit zevnitř).
-- **Mobil / iPad / touch / diktování se DÁ ověřit** (Zdena-QA přes CDP: device
-  metrics, `Input.dispatchTouchEvent`, `synthesizePinchGesture`, composition eventy) —
-  neber takové zadání předem jako neověřitelné.
+  (podle README a pokynů Zdena-QA pro aplikaci, worker a MySQL) a vyplnit
+  `envRecovery`. Když recovery nepomůže, uveď konkrétní službu a chybu.
+- Mobilní ovládání ověř přes Playwright s mobilním viewportem a dotykem.
 - Brány jsou sekvenční s prioritou levné → drahé: **GATE** (typecheck+unit) →
   **CR** → **QA**. Stačí, že kterákoli řekne ne, a jede další kolo; CR má přednost
   před QA (na REQUEST_CHANGES se drahé živé QA vůbec nespustí). Konvergence =
